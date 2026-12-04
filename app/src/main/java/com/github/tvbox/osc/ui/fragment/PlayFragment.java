@@ -38,7 +38,6 @@ import com.github.tvbox.osc.ui.dialog.PlayingControlRightDialog;
 import com.github.tvbox.osc.util.HCallBack;
 import com.github.tvbox.osc.util.HttpClient;
 import com.github.tvbox.osc.util.LoadingAnim;
-import com.github.tvbox.osc.util.PlaybackConnectionProbe;
 import com.github.tvbox.osc.util.PlayerHelper;
 import com.github.tvbox.osc.util.player.PlayHistoryRepository;
 import com.github.tvbox.osc.util.player.PlayParseCoordinator;
@@ -135,6 +134,8 @@ public class PlayFragment extends BaseLazyFragment {
     private boolean browserCastEpisodesAvailable = true;
     private ImageView mPlayLoadErr;
     private View mPlayLoading;
+    /** 起播/切集期间盖住上一集残影(见 activity_play.xml 的 play_load_cover) */
+    private View mPlayLoadCover;
     private VodController mController;
     private SourceViewModel sourceViewModel;
     /** BaseLazyFragment 会在可见时才初始化播放器；详情快照可能更早到达。 */
@@ -157,26 +158,8 @@ public class PlayFragment extends BaseLazyFragment {
     /** 选集与地址解析共用代数，晚到的旧回调不能覆盖当前播放。 */
     private final AtomicLong mPlaybackGeneration = new AtomicLong();
     private volatile PlaybackSnapshot mResolvedPlayback;
-    private final Object mAddressProbeLock = new Object();
-    private AddressProbe mAddressProbe;
     private String mRequestedPlayUrl;
     private String mPlayResultToken;
-
-    /** Call 创建与换集取消可能并发；占位状态保证晚到的 Call 仍会被取消。 */
-    private static final class AddressProbe {
-        final long generation;
-        final String url;
-        final PlaybackConnectionProbe.Mode mode;
-        okhttp3.Call call;
-        boolean canceled;
-        boolean checked;
-
-        AddressProbe(long generation, String url, PlaybackConnectionProbe.Mode mode) {
-            this.generation = generation;
-            this.url = url;
-            this.mode = mode;
-        }
-    }
 
     private static final class PlaybackSnapshot {
         final long generation;
@@ -279,7 +262,12 @@ public class PlayFragment extends BaseLazyFragment {
     public void runWhenPlaybackReady(Runnable action) {
         if (action == null) return;
         if (playbackReady && isAdded() && getView() != null) action.run();
-        else pendingReadyAction = action;
+        else {
+            com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER,
+                    "播放器尚未就绪,挂起选集起播: ready=" + playbackReady
+                            + " added=" + isAdded() + " view=" + (getView() != null));
+            pendingReadyAction = action;
+        }
     }
 
     public long getSavedProgress(String url) {
@@ -302,6 +290,7 @@ public class PlayFragment extends BaseLazyFragment {
         mPlayLoadTip = findViewById(R.id.play_load_tip);
         mPortTip = findViewById(R.id.play_load_port_tip);
         mPlayLoading = findViewById(R.id.play_loading);
+        mPlayLoadCover = findViewById(R.id.play_load_cover);
         // 播放器加载动画跟随设置页"加载动画"选项(默认/Glowing Fish)
         LoadingAnim.apply(mPlayLoading);
         mPlayLoadErr = findViewById(R.id.play_load_error);
@@ -327,7 +316,8 @@ public class PlayFragment extends BaseLazyFragment {
 
             @Override
             public void onLocalPlaybackStarted() {
-                if (dlnaCastStatusVisible) hideTip();
+                // 内核开始出画:一次性撤掉起播遮罩与转圈(含"切集时还停在上一个画面"的误观感)
+                hideTip();
             }
 
             @Override
@@ -369,6 +359,10 @@ public class PlayFragment extends BaseLazyFragment {
             @Override
             public void replay(boolean replay) {
                 autoRetryCount = 0;
+                // 用户主动重播:净化/直连与换头兜底重新给一次机会
+                mHeaderFallbackTried = false;
+                mPurifyAttempted = false;
+                mDirectAttempted = false;
                 play(replay);
             }
 
@@ -488,15 +482,33 @@ public class PlayFragment extends BaseLazyFragment {
     }
 
     public boolean hideAllDialogSuccess() {
-        if (mPlayingControlRightDialog != null && mPlayingControlRightDialog.isShow()) {
-            mPlayingControlRightDialog.dismiss();
-            return true;
+        if (mPlayingControlRightDialog != null) {
+            if (isPopupCoveringWindow(mPlayingControlRightDialog)) {
+                mPlayingControlRightDialog.dismiss();
+                return true;
+            }
+            mPlayingControlRightDialog = null;
         }
-        if (mPlayingControlDialog != null && mPlayingControlDialog.isShow()) {
-            mPlayingControlDialog.dismiss();
-            return true;
+        if (mPlayingControlDialog != null) {
+            if (isPopupCoveringWindow(mPlayingControlDialog)) {
+                mPlayingControlDialog.dismiss();
+                return true;
+            }
+            mPlayingControlDialog = null;
         }
         return false;
+    }
+
+    /**
+     * 弹窗是否真的挂在窗口上。
+     * <p>
+     * XPopup 的 {@code isShow()} 只判"状态不是 Dismiss"——弹窗对象建好后 show 失败、
+     * 或 dismiss 动画没跑完，状态都停留在非 Dismiss，会一直返回 true。
+     * 原实现只看 isShow()：一旦卡住，宿主页每次返回都被这里拦下（用户口径"播放页返回不了"），
+     * 只能杀进程。加上"是否还有窗口父节点"才等于"用户此刻真的看得见它"。
+     */
+    private static boolean isPopupCoveringWindow(BasePopupView popup) {
+        return popup != null && popup.isShow() && popup.getParent() != null;
     }
 
     /**
@@ -649,8 +661,8 @@ public class PlayFragment extends BaseLazyFragment {
     /**
      * 记下"本次起播用到的地址写死了本机默认端口"(仅在端口确实被占时才有意义)。
      * <p>
-     * 每个即将播放的地址都会过这一趟(见 {@link #checkAddressConnection}),所以嗅探出来的、
-     * 代理直连回退的地址也覆盖得到。判定本身是纯 URI 解析,见
+     * 每个即将播放的地址都会过这一趟,所以嗅探出来的、代理直连回退的地址也覆盖得到。
+     * 判定本身是纯 URI 解析,见
      * {@link com.github.tvbox.osc.util.player.LocalServicePortDependency}。
      */
     private void notePortDependency(String url) {
@@ -711,11 +723,17 @@ public class PlayFragment extends BaseLazyFragment {
             mPlayLoadTip.setVisibility(View.GONE);
             mPlayLoading.setVisibility(View.VISIBLE);
             mPlayLoadErr.setVisibility(View.GONE);
+            if (mPlayLoadCover != null) mPlayLoadCover.setVisibility(View.VISIBLE);
             armLoadingWatchdog();
             // 加载态一律不挂端口提示:端口回退后服务照常工作,注入端口的源能正常播;
             // 真要播不了,失败页会按"地址是否写死默认端口"补上那一行(用户口径 2026-11-20)。
             hidePortTip();
         });
+    }
+
+    /** 播放器已经出画/开始播放:撤掉起播遮罩,露出真实画面。 */
+    private void hidePlaybackCover() {
+        if (mPlayLoadCover != null) mPlayLoadCover.setVisibility(View.GONE);
     }
 
     // ================= 加载看门狗(转圈不允许无限持续) =================
@@ -754,7 +772,6 @@ public class PlayFragment extends BaseLazyFragment {
         // 断链:新代次使所有在途回调失效
         mPlaybackGeneration.incrementAndGet();
         disarmLoadingWatchdog();
-        cancelAddressProbe();
         HttpClient.cancel("m3u8-1");
         HttpClient.cancel("m3u8-2");
         if (mParseEngine != null) mParseEngine.stopParse();
@@ -1080,6 +1097,7 @@ public class PlayFragment extends BaseLazyFragment {
         mPlayLoadTip.setVisibility(View.GONE);
         mPlayLoading.setVisibility(View.GONE);
         mPlayLoadErr.setVisibility(View.GONE);
+        hidePlaybackCover();
         hidePortTip();
     }
 
@@ -1188,6 +1206,7 @@ public class PlayFragment extends BaseLazyFragment {
         PlaybackFailureKind failureKind = failedPlayback != null && "视频播放出错".equals(err)
                 && mPlaySession != null ? mPlaySession.playbackFailureKind() : PlaybackFailureKind.UNKNOWN;
         boolean connectionFailure = failureKind == PlaybackFailureKind.SOURCE_CONNECTION;
+        boolean httpRejected = failureKind == PlaybackFailureKind.SOURCE_HTTP_REJECTED;
         boolean autoSwitchPlayer = failureKind == PlaybackFailureKind.ENGINE_COMPATIBILITY;
         String finalError = connectionFailure ? CONNECTION_FAILURE_TIP : err;
         String detail = "点播失败: 源=" + PlaybackErrorReporter.safeDiagnosticText(sourceKey) + "，内核="
@@ -1206,9 +1225,22 @@ public class PlayFragment extends BaseLazyFragment {
         if (failedPlayback == null || !TextUtils.equals(failedPlayback.url, failedUrl)) {
             android.util.Log.e("MBoxPlayer", detail);
         }
-        // 本机代理失败时，原地址可能仍可直接播放。每集只尝试一次，
-        // 并保留代理 URL 中的源请求头；直连确认为连接失败时不再重试/换内核。
+        // 失败后的兜底阶梯:只在前一档确实没救回来时才进入下一档。
+        // 1) 本机代理失败时,原地址可能仍可直接播放(每集只尝试一次)。
         if (retryProxyTargetDirectly(failedPlayback)) return;
+        // 2) 源站 401/403:通常是防盗链命中了随源下发的 Referer/Origin/Cookie,去掉后重试一次。
+        if (httpRejected && retryWithoutRejectedHeaders(failedPlayback)) return;
+        // 3) 净化清单播放失败 → 原地址直连(广告过滤不能反过来把能播的源挡死)
+        if (tryDirectAfterPurified(failedPlayback)) return;
+        // 4) 直连播放失败且净化还没试过 → 补一次 HLS 清单净化(非连接/非鉴权失败才值得)
+        if (!connectionFailure && !httpRejected
+                && tryPurifyFallback(failedPlayback, err, finish, failureKind)) return;
+        finishWithRetries(finalError, finish, autoSwitchPlayer, connectionFailure, failedUrl);
+    }
+
+    /** 兜底阶梯已走完仍未起播:按端口占用/自动重试/最终失败收尾(原 errorWithRetry 尾段)。 */
+    private void finishWithRetries(String finalError, boolean finish, boolean autoSwitchPlayer,
+                                   boolean connectionFailure, String failedUrl) {
         // 失败才判定:地址写死默认端口、或压根没拿到地址,才把账算到端口占用上;
         // 走注入端口/外部直连的源失败与端口无关 —— 不提示,也不拦重试(用户口径 2026-11-20)。
         armPortHintIfResponsible(failedUrl);
@@ -1251,12 +1283,97 @@ public class PlayFragment extends BaseLazyFragment {
         }
     }
 
+    /**
+     * 源站 401/403(防盗链/鉴权拒绝)后的兜底:去掉 Referer/Origin/Cookie 再试一次。
+     * 这类失败与地址、网络都无关,换个请求头常能直接播;与地址无关的失败也不应该再走净化。
+     *
+     * @return true=已发起重试;false=没有可去掉的头(继续后续兜底)
+     */
+    private boolean retryWithoutRejectedHeaders(PlaybackSnapshot failedPlayback) {
+        if (mHeaderFallbackTried || failedPlayback == null || !isAdded()) return false;
+        HashMap<String, String> retryHeaders = withoutAntiLeechHeaders(failedPlayback.headers);
+        if (retryHeaders == null) return false;
+        mHeaderFallbackTried = true;
+        mDirectAttempted = true; // 换头重试走的就是原地址直连
+        String sourceUrl = TextUtils.isEmpty(failedPlayback.sourceUrl)
+                ? failedPlayback.url : failedPlayback.sourceUrl;
+        logPlaybackProgress("片源拒绝当前请求(HTTP 401/403)，去掉防盗链请求头重试一次");
+        showPlaybackLoading();
+        long generation = mPlaybackGeneration.incrementAndGet();
+        mResolvedPlayback = null;
+        startPlayUrl(sourceUrl, retryHeaders, generation, sourceUrl);
+        return true;
+    }
+
+    /** 返回去掉 Referer/Origin/Cookie 后的请求头;一个都没命中时返回 null(表示无可调整)。 */
+    private static HashMap<String, String> withoutAntiLeechHeaders(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) return null;
+        HashMap<String, String> result = new HashMap<>();
+        boolean removed = false;
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String key = entry.getKey();
+            if (key == null) continue;
+            if (key.equalsIgnoreCase("Referer") || key.equalsIgnoreCase("Origin")
+                    || key.equalsIgnoreCase("Cookie")) {
+                removed = true;
+                continue;
+            }
+            result.put(key, entry.getValue());
+        }
+        return removed ? result : null;
+    }
+
+    /**
+     * 净化清单播放失败后的第一档兜底:改用原始地址直连。
+     * 广告过滤只是附加处理,它失败不代表源地址播不了;这条回落让"过滤"永远不会把能播的源挡死。
+     */
+    private boolean tryDirectAfterPurified(PlaybackSnapshot failedPlayback) {
+        if (failedPlayback == null || !isAdded() || !mPurifyAttempted || mDirectAttempted) return false;
+        String sourceUrl = failedPlayback.sourceUrl;
+        if (TextUtils.isEmpty(sourceUrl)) return false;
+        mDirectAttempted = true;
+        logPlaybackProgress("净化清单播放失败，改用原地址直连重试");
+        showPlaybackLoading();
+        long generation = mPlaybackGeneration.incrementAndGet();
+        mResolvedPlayback = null;
+        HashMap<String, String> headers = failedPlayback.headers == null
+                ? null : new HashMap<>(failedPlayback.headers);
+        startPlayUrl(sourceUrl, headers, generation, sourceUrl);
+        return true;
+    }
+
+    /**
+     * 普通链路失败后的 HLS 兜底:抓一次清单做净化(去广告/补绝对地址/剥 BOM),
+     * 再以本机 /purify.m3u8 播放。每集只尝试一次,且只在前面的兜底都没有救回来时进入。
+     *
+     * @return true=已接管本次失败(无论后续成败);false=不适用,继续后续兜底
+     */
+    private boolean tryPurifyFallback(PlaybackSnapshot failedPlayback, String err, boolean finish,
+                                      PlaybackFailureKind failureKind) {
+        if (mPurifyAttempted || failedPlayback == null || !isAdded()) return false;
+        if (PlayConfig.getVideoPurifyMode() == PlayConfig.VIDEO_PURIFY_OFF) return false;
+        String sourceUrl = failedPlayback.sourceUrl;
+        if (TextUtils.isEmpty(sourceUrl)) return false;
+        String lower = sourceUrl.toLowerCase(Locale.ROOT);
+        if (!lower.contains(".m3u8") && !lower.contains("://127.0.0.1/")) return false;
+        mPurifyAttempted = true;
+        logPlaybackProgress("普通链路播放失败，尝试净化 HLS 清单后重试");
+        showPlaybackLoading();
+        long generation = mPlaybackGeneration.incrementAndGet();
+        mResolvedPlayback = null;
+        HashMap<String, String> headers = failedPlayback.headers == null
+                ? null : new HashMap<>(failedPlayback.headers);
+        playPurifiedUrl(sourceUrl, headers, generation, err, finish, failureKind, false);
+        return true;
+    }
+
     private boolean retryProxyTargetDirectly(PlaybackSnapshot failedPlayback) {
         if (mProxyDirectFallbackAttempted || failedPlayback == null || !isAdded()) return false;
         ProxyDirectFallback.Candidate candidate = ProxyDirectFallback.from(
                 failedPlayback.sourceUrl, failedPlayback.headers);
         if (candidate == null) return false;
         mProxyDirectFallbackAttempted = true;
+        mDirectAttempted = true; // 这条兜底走的就是原始地址直连
         mProxyDirectOverrideSource = failedPlayback.sourceUrl;
         mProxyDirectOverride = candidate;
         String detail = "本机代理播放失败，尝试直连: 地址="
@@ -1269,31 +1386,6 @@ public class PlayFragment extends BaseLazyFragment {
         mResolvedPlayback = null;
         startPlayUrl(candidate.url, candidate.headers, generation, candidate.url);
         return true;
-    }
-
-    /** 明确的 DNS、建连或 TLS 失败在内核前拦截；地址与原因进入业务及 Logcat。 */
-    private void failBeforePlayback(long generation, String url, String sourceUrl,
-                                    String tip, String reason) {
-        if (!isCurrentPlayback(generation) || !isAdded()) return;
-        // 建连预检就失败:地址若写死了被占的默认端口,这基本就是原因
-        armPortHintIfResponsible(url);
-        String detail = PlaybackErrorReporter.safeDiagnosticText(reason)
-                + "，后续=不启动内核、不自动换内核";
-        if (sourceUrl != null && !TextUtils.equals(url, sourceUrl)) {
-            detail += "，播放入口=" + PlaybackErrorReporter.source(sourceUrl);
-        }
-        PlaybackErrorReporter.failure("播放地址预检", "拦截", PlaybackErrorReporter.source(url),
-                detail);
-        String episodeUrl = mRequestedPlayUrl;
-        requireActivity().runOnUiThread(() -> {
-            if (!isPlaybackRequestCurrent(generation, episodeUrl)) return;
-            if (mPlaySession != null) mPlaySession.release();
-            boolean waitingForDetail = mSyncHost != null
-                    && mSyncHost.onPlaybackFailed(generation, episodeUrl, tip, false, false);
-            if (!isPlaybackRequestCurrent(generation, episodeUrl)) return;
-            if (waitingForDetail) setTip("播放地址不可用，等待详情地址刷新", true, false);
-            else showFinalPlaybackError(tip, false, false);
-        });
     }
 
     public void showFinalPlaybackError(String err, boolean finish, boolean autoSwitchPlayer) {
@@ -1313,37 +1405,54 @@ public class PlayFragment extends BaseLazyFragment {
             mSawLoginDialog = false;
         }
         final long generation = mPlaybackGeneration.incrementAndGet();
-        cancelAddressProbe();
         mResolvedPlayback = null;
         // 同集自动重试、自动切换内核重新解析到相同坏代理时，继续使用已选定的直连地址。
         if (mProxyDirectOverride != null && TextUtils.equals(url, mProxyDirectOverrideSource)) {
             com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER,
                     "代理直连复用: 地址=" + PlaybackErrorReporter.source(mProxyDirectOverride.url));
+            mDirectAttempted = true;
             startPlayUrl(mProxyDirectOverride.url, mProxyDirectOverride.headers,
                     generation, mProxyDirectOverride.url);
             return;
         }
         final HashMap<String, String> requestHeaders = headers == null ? null : new HashMap<>(headers);
-        // 爬虫/地址解析已给出真实播放入口；先建连，再让后续清单处理请求此地址。
-        checkAddressConnection(url, requestHeaders, generation, url, true,
-                () -> playUrlAfterConnectionCheck(url, requestHeaders, generation));
+        notePortDependency(url);
+        // 每条新解析出的地址:两种播放方式与换头兜底重新计次
+        mHeaderFallbackTried = false;
+        mPurifyAttempted = false;
+        mDirectAttempted = false;
+        if (shouldPurifyBeforePlay(url)) {
+            // 正常链路(广告过滤开启):先抓清单净化再播,过滤真正生效;
+            // 净化失败/播不出来时再由 errorWithRetry 回落原地址直连。
+            mPurifyAttempted = true;
+            logPlaybackProgress("广告过滤: 尝试净化清单播放");
+            playPurifiedUrl(url, requestHeaders, generation, "视频播放出错", false,
+                    PlaybackFailureKind.UNKNOWN, true);
+        } else {
+            mDirectAttempted = true;
+            startPlayUrl(url, requestHeaders, generation, url);
+        }
     }
 
-    private void playUrlAfterConnectionCheck(String url, HashMap<String, String> requestHeaders,
-                                             long generation) {
+    /** 广告过滤开启且地址适合抓清单时,正常链路先净化。 */
+    private static boolean shouldPurifyBeforePlay(String url) {
+        if (PlayConfig.getVideoPurifyMode() == PlayConfig.VIDEO_PURIFY_OFF) return false;
+        if (TextUtils.isEmpty(url)) return false;
+        String lower = url.toLowerCase(Locale.ROOT);
+        return lower.contains(".m3u8") || lower.contains("://127.0.0.1/");
+    }
+
+    /**
+     * HLS 清单净化播放:抓取原始清单→剥 BOM/去广告/补绝对地址→以本机 /purify.m3u8 交给内核。
+     * 广告过滤开启时这是正常链路的第一步;直连失败后的失败兜底也复用它。
+     *
+     * @param fallbackToDirect true=正常链路:净化不可用(非 HLS/动态清单/请求失败/结构不确定)时
+     *                         回落原地址直连;false=失败兜底:直接转入兜底阶梯的收尾
+     */
+    private void playPurifiedUrl(String url, HashMap<String, String> requestHeaders,
+                                 long generation, String err, boolean finish,
+                                 PlaybackFailureKind failureKind, boolean fallbackToDirect) {
         if (!isCurrentPlayback(generation)) return;
-        final int purifyMode = PlayConfig.getVideoPurifyMode();
-        final boolean purifyEnabled = purifyMode != PlayConfig.VIDEO_PURIFY_OFF;
-        if (!purifyEnabled && autoRetryCount == 0) {
-            logManifestProbe("入口", "净化关闭，直接播放", null, null);
-            startPlayUrl(url, requestHeaders, generation, url);
-            return;
-        }
-        if (!url.contains("://127.0.0.1/") && !url.contains(".m3u8")) {
-            logManifestProbe("入口", "非 HLS 候选，直接播放", null, null);
-            startPlayUrl(url, requestHeaders, generation, url);
-            return;
-        }
         HttpClient.cancel("m3u8-1");
         HttpClient.cancel("m3u8-2");
         // remove ads in m3u8
@@ -1353,6 +1462,7 @@ public class PlayFragment extends BaseLazyFragment {
                 hheaders.put(s.getKey(), s.getValue());
             }
         }
+        final int purifyMode = PlayConfig.getVideoPurifyMode();
 
         HttpClient.get(url, hheaders, "m3u8-1", new HCallBack() {
             @Override
@@ -1362,26 +1472,15 @@ public class PlayFragment extends BaseLazyFragment {
                 // 先剥 BOM:带 BOM 的清单原来会被下面的 startsWith 判否 → 静默放弃广告过滤
                 content = com.github.tvbox.osc.util.M3u8Purifier.stripBom(content);
                 if (!content.startsWith("#EXTM3U")) {
-                    logManifestProbe("首级", "非 HLS 清单，直接播放", null, null);
-                    startPlayUrl(url, requestHeaders, generation, url);
+                    logManifestProbe("首级", "非 HLS 清单，结束净化处理", null, null);
+                    continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
                     return;
                 }
                 PlaylistShape firstShape = PlaylistShape.inspect(content);
                 if (com.github.tvbox.osc.util.player.HlsPlaybackPolicy.isRefreshingMedia(content)) {
                     // A static /purify.m3u8 response would freeze the live window after its first segments.
-                    logManifestProbe("首级", "动态媒体清单，播放原地址", firstShape, null);
-                    startPlayUrl(url, requestHeaders, generation, url);
-                    return;
-                }
-                if (!purifyEnabled) {
-                    String localManifest = hadBom ? com.github.tvbox.osc.util.M3u8Purifier
-                            .normalizeForLocalPlayback(url, content) : null;
-                    if (localManifest != null) {
-                        RemoteServer.m3u8Content = localManifest;
-                        startPlayUrl(purifyUrl(), requestHeaders, generation, url);
-                    } else {
-                        startPlayUrl(url, requestHeaders, generation, url);
-                    }
+                    logManifestProbe("首级", "动态媒体清单，结束净化处理", firstShape, null);
+                    continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
                     return;
                 }
 
@@ -1429,21 +1528,24 @@ public class PlayFragment extends BaseLazyFragment {
                 if ("".equals(forwardurl)) {
                     if (com.github.tvbox.osc.util.player.HlsPlaybackPolicy.isMaster(content)) {
                         // Multiple variants must remain with the origin so the player can choose and refresh them.
-                        logManifestProbe("首级", "多码率主清单，播放原地址", firstShape, null);
+                        // BOM 是唯一还值得本地化的主清单形态(未剥 BOM 的主清单部分内核会直接判失败)。
                         String localManifest = hadBom ? com.github.tvbox.osc.util.M3u8Purifier
                                 .normalizeForLocalPlayback(url, content) : null;
                         if (localManifest != null) {
                             RemoteServer.m3u8Content = localManifest;
+                            logManifestProbe("首级", "主清单带 BOM，本地化后播放", firstShape, null);
                             startPlayUrl(purifyUrl(), requestHeaders, generation, url);
                         } else {
-                            startPlayUrl(url, requestHeaders, generation, url);
+                            logManifestProbe("首级", "多码率主清单，结束净化处理", firstShape, null);
+                            continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
                         }
                         return;
                     }
                     int ilast = url.lastIndexOf('/');
 
-                    String purified = purifyMode == PlayConfig.VIDEO_PURIFY_ENHANCED
-                            ? com.github.tvbox.osc.util.M3u8Purifier.removeAds(url, content)
+                    String purified = purifyMode == PlayConfig.VIDEO_PURIFY_CUSTOM
+                            ? com.github.tvbox.osc.util.M3u8Purifier.removeCustomFragments(url, content,
+                                    PlayConfig.getVideoPurifyCustomFragments())
                             : com.github.tvbox.osc.util.M3u8Purifier
                                     .removeMinorityUrl(url.substring(0, ilast + 1), content);
                     if (purified == null && hadBom) {
@@ -1452,9 +1554,9 @@ public class PlayFragment extends BaseLazyFragment {
                     }
                     RemoteServer.m3u8Content = purified;
                     logManifestProbe("首级", "直接处理", firstShape, PlaylistShape.inspect(purified));
-                    if (RemoteServer.m3u8Content == null)
-                        startPlayUrl(url, requestHeaders, generation, url);
-                    else {
+                    if (RemoteServer.m3u8Content == null) {
+                        continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
+                    } else {
                         // 广告过滤静默执行,不弹任何提示
                         startPlayUrl(purifyUrl(), requestHeaders, generation, url);
                     }
@@ -1470,14 +1572,16 @@ public class PlayFragment extends BaseLazyFragment {
                         content = com.github.tvbox.osc.util.M3u8Purifier.stripBom(content);
                         PlaylistShape lowerShape = PlaylistShape.inspect(content);
                         if (com.github.tvbox.osc.util.player.HlsPlaybackPolicy.isRefreshingMedia(content)
-                                || com.github.tvbox.osc.util.player.HlsPlaybackPolicy.isMaster(content)) {
-                            logManifestProbe("下级", "动态或主清单，播放原地址", lowerShape, null);
-                            startPlayUrl(finalforwardurl, requestHeaders, generation, url);
+                                || com.github.tvbox.osc.util.player.HlsPlaybackPolicy.isMaster(content)
+                                || !content.startsWith("#EXTM3U")) {
+                            logManifestProbe("下级", "动态/主清单或非 HLS，结束净化处理", lowerShape, null);
+                            continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
                             return;
                         }
                         int ilast = finalforwardurl.lastIndexOf('/');
-                        String purified = purifyMode == PlayConfig.VIDEO_PURIFY_ENHANCED
-                                ? com.github.tvbox.osc.util.M3u8Purifier.removeAds(finalforwardurl, content)
+                        String purified = purifyMode == PlayConfig.VIDEO_PURIFY_CUSTOM
+                                ? com.github.tvbox.osc.util.M3u8Purifier.removeCustomFragments(
+                                        finalforwardurl, content, PlayConfig.getVideoPurifyCustomFragments())
                                 : com.github.tvbox.osc.util.M3u8Purifier
                                         .removeMinorityUrl(finalforwardurl.substring(0, ilast + 1), content);
                         if (purified == null && hadBom) {
@@ -1485,12 +1589,12 @@ public class PlayFragment extends BaseLazyFragment {
                                     .normalizeForLocalPlayback(finalforwardurl, content);
                         }
                         RemoteServer.m3u8Content = purified;
-                        logManifestProbe("下级", lowerShape == null ? "非 HLS 清单，直接播放" : "直接处理",
+                        logManifestProbe("下级", lowerShape == null ? "非 HLS 清单，结束净化处理" : "直接处理",
                                 lowerShape, PlaylistShape.inspect(purified));
 
-                        if (RemoteServer.m3u8Content == null)
-                            startPlayUrl(finalforwardurl, requestHeaders, generation, url);
-                        else {
+                        if (RemoteServer.m3u8Content == null) {
+                            continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
+                        } else {
                             // 广告过滤静默执行,不弹任何提示
                             startPlayUrl(purifyUrl(), requestHeaders, generation, url);
                         }
@@ -1499,8 +1603,8 @@ public class PlayFragment extends BaseLazyFragment {
                     @Override
                     public void onError(Throwable e) {
                         if (!isCurrentPlayback(generation)) return;
-                        logManifestProbe("下级", "请求失败，播放原地址", null, null);
-                        startPlayUrl(url, requestHeaders, generation, url);
+                        logManifestProbe("下级", "请求失败，结束净化处理", null, null);
+                        continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
                     }
                 });
             }
@@ -1508,10 +1612,80 @@ public class PlayFragment extends BaseLazyFragment {
             @Override
             public void onError(Throwable e) {
                 if (!isCurrentPlayback(generation)) return;
-                logManifestProbe("首级", "请求失败，播放原地址", null, null);
-                startPlayUrl(url, requestHeaders, generation, url);
+                logManifestProbe("首级", "请求失败，结束净化处理", null, null);
+                continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
             }
         });
+    }
+
+    /**
+     * 净化清单没能产出可播地址(非 HLS/动态清单/请求失败/结构不确定):
+     * 正常链路直接回落原地址直连;失败兜底则回到兜底阶梯收尾。
+     */
+    private void continuePurifyOutcome(String url, HashMap<String, String> requestHeaders,
+                                       long generation, String err, boolean finish,
+                                       PlaybackFailureKind failureKind, boolean fallbackToDirect) {
+        if (!isCurrentPlayback(generation)) return;
+        if (fallbackToDirect) {
+            mDirectAttempted = true;
+            logPlaybackProgress("广告过滤未产出可播清单，改用原地址直连");
+            startPlayUrl(url, requestHeaders, generation, url);
+            return;
+        }
+        finishPlaybackFailure(err, finish, failureKind);
+    }
+
+    /** 净化兜底没能产出可播地址:回到兜底阶梯收尾(端口提示/自动重试/最终失败)。 */
+    private void finishPlaybackFailure(String err, boolean finish, PlaybackFailureKind failureKind) {
+        boolean connectionFailure = failureKind == PlaybackFailureKind.SOURCE_CONNECTION;
+        boolean autoSwitchPlayer = failureKind == PlaybackFailureKind.ENGINE_COMPATIBILITY;
+        finishWithRetries(connectionFailure ? CONNECTION_FAILURE_TIP : err, finish,
+                autoSwitchPlayer, connectionFailure, mRequestedPlayUrl);
+    }
+
+    /**
+     * 请求头诊断:只列名称;Referer 额外给出主机(防盗链 403 最常见的触发点),其余值一律不落日志。
+     */
+    private static String describeRequestHeaders(Map<String, String> headers) {
+        if (headers == null || headers.isEmpty()) return "无";
+        StringBuilder sb = new StringBuilder();
+        for (Map.Entry<String, String> entry : headers.entrySet()) {
+            String key = entry.getKey();
+            if (key == null) continue;
+            if (sb.length() > 0) sb.append(',');
+            sb.append(key);
+            if (key.equalsIgnoreCase("Referer")) {
+                String host = "?";
+                try {
+                    Uri uri = Uri.parse(entry.getValue() == null ? "" : entry.getValue().trim());
+                    if (uri.getHost() != null) host = uri.getHost();
+                } catch (Throwable ignored) {
+                }
+                sb.append('(').append(host).append(')');
+            }
+        }
+        return sb.toString();
+    }
+
+    /**
+     * 播放解析结果可能是单个地址,也可能是 JSON 数组串(源给了多路候选)。
+     * 数组时取第一条以 http/https 开头的地址;都不是则返回空串。
+     */
+    private static String firstPlayableUrl(String resolved) {
+        if (resolved == null) return "";
+        String trimmed = resolved.trim();
+        if (!trimmed.startsWith("[")) return trimmed;
+        try {
+            org.json.JSONArray array = new org.json.JSONArray(trimmed);
+            for (int i = 0; i < array.length(); i++) {
+                Object item = array.opt(i);
+                if (!(item instanceof String)) continue;
+                String candidate = ((String) item).trim();
+                if (candidate.startsWith("http://") || candidate.startsWith("https://")) return candidate;
+            }
+        } catch (Throwable ignored) {
+        }
+        return "";
     }
 
     /** 仅记录清单结构和净化结果；清单文本、播放地址和请求头可能含鉴权信息，不能入日志。 */
@@ -1577,7 +1751,11 @@ public class PlayFragment extends BaseLazyFragment {
      * 只能靠 ERROR_CODE_PARSING_CONTAINER_UNSUPPORTED 重试兜底(用户看到一次黑屏/重试)。
      */
     private String purifyUrl() {
-        return "http://127.0.0.1:" + RemoteServer.serverPort + "/purify.m3u8";
+        // 每次起播/兜底都换一个唯一的本地地址:即便某层按 URL 缓存未遵守 no-store
+        // (HTTP 缓存、播放缓存等),也绝不会把上一集的本地清单交给当前这一集。
+        // 服务端会剥掉查询串再匹配 /purify.m3u8(见 RemoteServer#serve)。
+        return "http://127.0.0.1:" + RemoteServer.serverPort
+                + "/purify.m3u8?v=" + mPlaybackGeneration.get() + "-" + System.currentTimeMillis();
     }
 
     /**
@@ -1602,129 +1780,10 @@ public class PlayFragment extends BaseLazyFragment {
         });
     }
 
-    private void cancelAddressProbe() {
-        okhttp3.Call call;
-        synchronized (mAddressProbeLock) {
-            AddressProbe probe = mAddressProbe;
-            mAddressProbe = null;
-            if (probe == null) return;
-            probe.canceled = true;
-            call = probe.call;
-        }
-        if (call != null) call.cancel();
-    }
-
-    private boolean cancelAddressProbeIfCurrent(long generation) {
-        okhttp3.Call call = null;
-        synchronized (mAddressProbeLock) {
-            if (!isCurrentPlayback(generation)) return false;
-            AddressProbe probe = mAddressProbe;
-            mAddressProbe = null;
-            if (probe != null) {
-                probe.canceled = true;
-                call = probe.call;
-            }
-        }
-        if (call != null) call.cancel();
-        return true;
-    }
-
-    private boolean isCurrentAddressProbe(long generation, AddressProbe probe) {
-        synchronized (mAddressProbeLock) {
-            return isCurrentPlayback(generation) && mAddressProbe == probe && !probe.canceled;
-        }
-    }
-
     void startPlayUrl(String url, HashMap<String, String> headers, long generation, String sourceUrl) {
-        checkAddressConnection(url, headers, generation, sourceUrl, false,
-                () -> startPlayUrlUnchecked(url, headers, generation, sourceUrl));
-    }
-
-    private void checkAddressConnection(String url, HashMap<String, String> headers,
-                                        long generation, String sourceUrl, boolean beforeManifest,
-                                        Runnable onReady) {
         if (!isCurrentPlayback(generation)) return;
-        // 所有要交给内核的地址都从这里过,顺手记下"本次起播是否用了写死默认端口的地址"
         notePortDependency(url);
-        boolean httpUrl = url != null && (url.regionMatches(true, 0, "http://", 0, 7)
-                || url.regionMatches(true, 0, "https://", 0, 8));
-        int playerType = mVodPlayerCfg == null ? PlayConfig.getPlayType()
-                : mVodPlayerCfg.optInt("pl", PlayConfig.getPlayType());
-        // 外部播放器有自己的网络链路；本机内核按各自取流路线判断连接失败。
-        if (!httpUrl || playerType >= 10) {
-            if (!cancelAddressProbeIfCurrent(generation)) return;
-            onReady.run();
-            return;
-        }
-        PlaybackConnectionProbe.Mode probeMode = beforeManifest || playerType == 2
-                ? PlaybackConnectionProbe.Mode.MEDIA3 : PlaybackConnectionProbe.Mode.NATIVE;
-        AddressProbe probe = new AddressProbe(generation, url, probeMode);
-        okhttp3.Call previousCall = null;
-        boolean alreadyChecked;
-        synchronized (mAddressProbeLock) {
-            if (!isCurrentPlayback(generation)) return;
-            AddressProbe previous = mAddressProbe;
-            alreadyChecked = previous != null && !previous.canceled && previous.checked
-                    && previous.generation == generation && previous.mode == probeMode
-                    && TextUtils.equals(previous.url, url);
-            if (!alreadyChecked) mAddressProbe = probe;
-            if (!alreadyChecked && previous != null) {
-                previous.canceled = true;
-                previousCall = previous.call;
-            }
-        }
-        if (alreadyChecked) {
-            onReady.run();
-            return;
-        }
-        if (previousCall != null) previousCall.cancel();
-        okhttp3.Call call = PlaybackConnectionProbe.probe(
-                beforeManifest ? HttpClient.getClient() : App.playbackHttpClient(), url, probeMode,
-                (result, error) -> {
-                    android.app.Activity host = getActivity();
-                    if (host == null) return;
-                    host.runOnUiThread(() -> {
-                        if (!isCurrentAddressProbe(generation, probe) || !isAdded()) return;
-                        if (result == PlaybackConnectionProbe.Result.CONNECTION_FAILED) {
-                            if (beforeManifest && playerType != 2) {
-                                // 清单请求走 OkHttp，原生内核可能有不同的 TLS/路由；
-                                // 跳过已确认会失败的清单请求，交给原生路线再判断。
-                                String detail = "清单连接失败，改由原生内核检查: 地址="
-                                        + PlaybackErrorReporter.source(url) + "，原因="
-                                        + PlaybackErrorReporter.cause(error);
-                                com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER, detail);
-                                android.util.Log.w("MBoxPlayer", detail);
-                                startPlayUrl(url, headers, generation, sourceUrl);
-                                return;
-                            }
-                            PlaybackSnapshot failed = new PlaybackSnapshot(generation, url, sourceUrl, headers);
-                            if (retryProxyTargetDirectly(failed)) return;
-                            failBeforePlayback(generation, url, sourceUrl,
-                                    CONNECTION_FAILURE_TIP, PlaybackErrorReporter.cause(error));
-                            return;
-                        }
-                        if (result == PlaybackConnectionProbe.Result.INCONCLUSIVE && error != null) {
-                            String detail = "播放地址预检未判定，交给"
-                                    + (beforeManifest ? "清单处理" : PlayerHelper.getPlayerName(playerType))
-                                    + ": 地址=" + PlaybackErrorReporter.source(url)
-                                    + "，原因=" + PlaybackErrorReporter.cause(error);
-                            com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER, detail);
-                            android.util.Log.w("MBoxPlayer", detail);
-                        }
-                        synchronized (mAddressProbeLock) {
-                            if (mAddressProbe != probe || probe.canceled
-                                    || !isCurrentPlayback(generation)) return;
-                            probe.checked = true;
-                        }
-                        onReady.run();
-                    });
-                });
-        boolean cancelCall;
-        synchronized (mAddressProbeLock) {
-            cancelCall = mAddressProbe != probe || probe.canceled || !isCurrentPlayback(generation);
-            if (!cancelCall) probe.call = call;
-        }
-        if (cancelCall && call != null) call.cancel();
+        startPlayUrlUnchecked(url, headers, generation, sourceUrl);
     }
 
     private void startPlayUrlUnchecked(String url, HashMap<String, String> headers,
@@ -1765,34 +1824,39 @@ public class PlayFragment extends BaseLazyFragment {
                 } catch (JSONException e) {
                     e.printStackTrace();
                 }
-                hideTip();
                 String lowerUrl = finalUrl.toLowerCase(Locale.ROOT);
                 String contentHint = lowerUrl.contains(".m3u8") ? "HLS候选"
                         : lowerUrl.contains(".mpd") ? "DASH候选" : "其他";
                 com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER,
-                        "播放入口探针: 内核=" + mVodPlayerCfg.optInt("pl", PlayConfig.getPlayType())
+                        "播放入口: 内核=" + mVodPlayerCfg.optInt("pl", PlayConfig.getPlayType())
                                 + "，渲染=" + PlayerHelper.getRenderName(mVodPlayerCfg.optInt("pr", PlayConfig.getRenderType()))
-                                + "，类型=" + contentHint);
-                PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg);
-                // 与真正起播的地址和请求头成对发布，宿主同步回调会立刻读取该快照。
-                mResolvedPlayback = new PlaybackSnapshot(generation, finalUrl, sourceUrl, playbackHeaders);
-                boolean castOnly = false;
-                if (mSyncHost != null && mVodInfo != null && mVodInfo.seriesMap != null
-                        && mVodInfo.seriesMap.get(mVodInfo.playFlag) != null
-                        && mVodInfo.playIndex < mVodInfo.seriesMap.get(mVodInfo.playFlag).size()) {
-                    VodInfo.VodSeries episode = mVodInfo.seriesMap.get(mVodInfo.playFlag).get(mVodInfo.playIndex);
-                    castOnly = mSyncHost.onPlaybackResolved(mVodInfo.name + " " + episode.name, finalUrl);
+                                + "，类型=" + contentHint
+                                + "，请求头=" + describeRequestHeaders(playbackHeaders));
+                try {
+                    PlayerHelper.updateCfg(mVideoView, mVodPlayerCfg);
+                    // 与真正起播的地址和请求头成对发布，宿主同步回调会立刻读取该快照。
+                    mResolvedPlayback = new PlaybackSnapshot(generation, finalUrl, sourceUrl, playbackHeaders);
+                    boolean castOnly = false;
+                    if (mSyncHost != null && mVodInfo != null && mVodInfo.seriesMap != null
+                            && mVodInfo.seriesMap.get(mVodInfo.playFlag) != null
+                            && mVodInfo.playIndex < mVodInfo.seriesMap.get(mVodInfo.playFlag).size()) {
+                        VodInfo.VodSeries episode = mVodInfo.seriesMap.get(mVodInfo.playFlag).get(mVodInfo.playIndex);
+                        castOnly = mSyncHost.onPlaybackResolved(mVodInfo.name + " " + episode.name, finalUrl);
+                    }
+                    if (castOnly) {
+                        showBrowserCastStatus();
+                        return;
+                    }
+                    // 起播统一经 PlayerSession(设进度键+URL+start;内核隔离入口)
+                    if (mPlaySession != null) {
+                        mPlaySession.play(finalUrl, progressKey, playbackHeaders);
+                    }
+                    mController.resetSpeed();
+                    bindPlaybackSession(finalUrl); // playback 会话原型:观察当前内核状态/进度(仅日志,不驱动)
+                } catch (Throwable error) {
+                    PlaybackErrorReporter.failure("播放器", "起播", sourceUrl, error);
+                    errorWithRetry("视频播放出错", false);
                 }
-                if (castOnly) {
-                    showBrowserCastStatus();
-                    return;
-                }
-                // 起播统一经 PlayerSession(设进度键+URL+start;内核隔离入口)
-                if (mPlaySession != null) {
-                    mPlaySession.play(finalUrl, progressKey, playbackHeaders);
-                }
-                mController.resetSpeed();
-                bindPlaybackSession(finalUrl); // playback 会话原型:观察当前内核状态/进度(仅日志,不驱动)
             }
         });
     }
@@ -1829,6 +1893,11 @@ public class PlayFragment extends BaseLazyFragment {
                     // 当前集进入健康播放后, opportunistically 预载下一集(配置开启时)
                     if (state == com.github.tvbox.osc.player.api.PlayState.PLAYING) {
                         scheduleNextEpisodePreload();
+                        // 内核已出画:撤掉起播遮罩(回调线程不保证主线程,统一切回去)
+                        if (mPlayLoadCover != null && mPlayLoadCover.getVisibility() == View.VISIBLE
+                                && isAdded()) {
+                            requireActivity().runOnUiThread(PlayFragment.this::hidePlaybackCover);
+                        }
                     }
                 }
 
@@ -1936,7 +2005,6 @@ public class PlayFragment extends BaseLazyFragment {
         mRequestedPlayUrl = null;
         mPlayResultToken = null;
         mResolvedPlayback = null;
-        cancelAddressProbe();
         HttpClient.cancel("m3u8-1");
         HttpClient.cancel("m3u8-2");
         if (mParseEngine != null) {
@@ -2045,6 +2113,10 @@ public class PlayFragment extends BaseLazyFragment {
                     } else {
                         mController.showParse(false);
                         String resolvedUrl = (playUrl + url).trim();
+                        // 部分源的 playerContent 会把多路候选返回成 JSON 数组串(normalizePlayerResult 已转成
+                        // ["url1","url2"] 并置 parse=0):原实现把整串当单地址交给内核,必然起播失败。
+                        // 这里取第一条可用地址;其余候选不再使用。
+                        resolvedUrl = firstPlayableUrl(resolvedUrl);
                         // 网盘源(playerContent 走 sId/sToken)取不到直链时返回空地址是常态:
                         // 扫码/登录刚完成时爬虫内部才拿得到 cookie,这一轮注定为空。
                         // 以前把空地址直接交给内核 ⇒ 播放器报"地址为空"后停在失败页,
@@ -2226,7 +2298,6 @@ public class PlayFragment extends BaseLazyFragment {
         mSawLoginDialog = false;
         mPlaybackGeneration.incrementAndGet();
         mParseLifetimeGeneration.incrementAndGet();
-        cancelAddressProbe();
         HttpClient.cancel("m3u8-1");
         HttpClient.cancel("m3u8-2");
         mResolvedPlayback = null;
@@ -2311,6 +2382,17 @@ public class PlayFragment extends BaseLazyFragment {
     private volatile boolean mProxyDirectFallbackAttempted;
     private volatile String mProxyDirectOverrideSource;
     private volatile ProxyDirectFallback.Candidate mProxyDirectOverride;
+    /**
+     * 普通链路失败后的兜底阶梯(每集各一次):源站 401/403 → 去掉防盗链请求头重试;
+     * 其余失败 → 净化 HLS 清单后重试。二者都只在正常播放确实失败后才发生。
+     */
+    private boolean mHeaderFallbackTried;
+    /**
+     * 本轮(同一条解析地址)两种播放方式是否已尝试:
+     * 开了广告过滤时优先走净化清单,净化失败回落原地址直连;直连失败也可补一次净化。
+     */
+    private boolean mPurifyAttempted;
+    private boolean mDirectAttempted;
 
     boolean autoRetry() {
         if (mParseEngine != null && mParseEngine.hasFoundVideo()) {
@@ -2321,6 +2403,10 @@ public class PlayFragment extends BaseLazyFragment {
         }
         if (autoRetryCount < 1) {
             autoRetryCount++;
+            // 重新取一次播放信息等于换了一条新地址:两种播放方式与换头兜底都重新给一次机会
+            mHeaderFallbackTried = false;
+            mPurifyAttempted = false;
+            mDirectAttempted = false;
             logPlaybackProgress("播放失败，自动重试一次");
             play(false);
             return true;
@@ -2374,7 +2460,6 @@ public class PlayFragment extends BaseLazyFragment {
         if (mNextEpisodePreloader != null) mNextEpisodePreloader.cancel();
         // 新一轮起播接管重试节奏，旧的延迟重试作废(否则会在新请求上再打一发)
         mMainHandler.removeCallbacks(mMissingAddressRetryTask);
-        cancelAddressProbe();
         HttpClient.cancel("m3u8-1");
         HttpClient.cancel("m3u8-2");
         mResolvedPlayback = null;
@@ -2424,6 +2509,9 @@ public class PlayFragment extends BaseLazyFragment {
             mProxyDirectFallbackAttempted = false;
             mProxyDirectOverrideSource = null;
             mProxyDirectOverride = null;
+            mHeaderFallbackTried = false;
+            mPurifyAttempted = false;
+            mDirectAttempted = false;
         }
         subtitleCacheKey = playRequest.subtitleCacheKey();
         mRequestedPlayUrl = playRequest.url();
@@ -2675,6 +2763,11 @@ public class PlayFragment extends BaseLazyFragment {
 
     public MyVideoView getPlayer() {
         return mVideoView;
+    }
+
+    /** 当前解码会话是否已就绪(播放/暂停/缓冲都算);未起播或失败后为 false。 */
+    public boolean isPlaybackPrepared() {
+        return mPlaySession != null && mPlaySession.hasPreparedPlayback();
     }
 
     public VodController getController() {

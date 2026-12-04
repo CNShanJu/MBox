@@ -34,4 +34,20 @@ public class ExoMediaPlayerFailureTest {
         assertEquals(PlaybackFailureKind.UNKNOWN,
                 ExoMediaPlayer.classifyFailure(PlaybackException.ERROR_CODE_DECODING_FAILED));
     }
+
+    @Test
+    public void authRejectedHttpStatusIsNotTreatedAsUnreachable() {
+        // 401/403 换一套请求头仍有成功机会,不能当作"地址不可达"。
+        assertEquals(true, ExoMediaPlayer.isAuthRejectedCode(401));
+        assertEquals(true, ExoMediaPlayer.isAuthRejectedCode(403));
+    }
+
+    @Test
+    public void otherHttpStatusesAreNotAuthRejected() {
+        // 404/500 等换请求头无意义,必须落回常规错误码分类。
+        assertEquals(false, ExoMediaPlayer.isAuthRejectedCode(200));
+        assertEquals(false, ExoMediaPlayer.isAuthRejectedCode(400));
+        assertEquals(false, ExoMediaPlayer.isAuthRejectedCode(404));
+        assertEquals(false, ExoMediaPlayer.isAuthRejectedCode(500));
+    }
 }

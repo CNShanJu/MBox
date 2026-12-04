@@ -118,6 +118,13 @@ public class SelectDialogAdapter<T> extends ListAdapter<T, SelectDialogAdapter.S
     private OnItemLongClickListener<T> longClickListener;
     private RowStyle<T> rowStyle;
 
+    /**
+     * 已选中项是否仍回调 click(默认 false = 既有行为:点已选项无反应)。
+     * 用于"选中后还要再点进去做二级操作"的场景,如广告过滤选中「自定义过滤」后再点进片段管理。
+     * 为 true 时点已选项只透传 click,不改选中态、不刷新行。
+     */
+    private boolean clickSelectedAlso = false;
+
     public SelectDialogAdapter(SelectDialogInterface dialogInterface, DiffUtil.ItemCallback diffCallback) {
         super(diffCallback);
         this.dialogInterface = dialogInterface;
@@ -130,6 +137,11 @@ public class SelectDialogAdapter<T> extends ListAdapter<T, SelectDialogAdapter.S
     public void setRowStyle(RowStyle<T> style) {
         this.rowStyle = style;
         notifyDataSetChanged();
+    }
+
+    /** 是否让"已选中项"也响应点击(默认 false,保持既有列表行为) */
+    public void setClickSelectedAlso(boolean enable) {
+        this.clickSelectedAlso = enable;
     }
 
     public void setData(List<T> newData, int defaultSelect) {
@@ -160,8 +172,11 @@ public class SelectDialogAdapter<T> extends ListAdapter<T, SelectDialogAdapter.S
         bindMarkers(holder, value);
         applyRowIcon(holder, value);
         holder.itemView.setOnClickListener(v -> {
-            if (position == select)
+            if (position == select) {
+                // 默认:已选项点不动;开启后:不改选中态,但仍回调一次(供二级页入口用)
+                if (clickSelectedAlso) dialogInterface.click(value, position);
                 return;
+            }
             notifyItemChanged(select);
             select = position;
             notifyItemChanged(position);

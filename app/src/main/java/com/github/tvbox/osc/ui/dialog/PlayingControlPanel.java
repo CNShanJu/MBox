@@ -2,6 +2,7 @@ package com.github.tvbox.osc.ui.dialog;
 
 import android.app.Activity;
 import android.content.Context;
+import android.content.Intent;
 import android.view.View;
 import android.widget.TextView;
 
@@ -11,8 +12,11 @@ import androidx.recyclerview.widget.DiffUtil;
 import com.github.tvbox.osc.R;
 import com.github.tvbox.osc.databinding.DialogPlayingControlBinding;
 import com.github.tvbox.osc.player.MyVideoView;
+import com.github.tvbox.osc.player.api.PlayConfig;
 import com.github.tvbox.osc.player.controller.PlaybackSettingsController;
+import com.github.tvbox.osc.ui.activity.CustomFilterActivity;
 import com.github.tvbox.osc.ui.adapter.SelectDialogAdapter;
+import com.github.tvbox.osc.util.FastClickCheckUtil;
 import com.github.tvbox.osc.util.BackgroundPlaySettings;
 import com.github.tvbox.osc.util.PlayerHelper;
 import com.github.tvbox.osc.server.ControlManager;
@@ -83,7 +87,8 @@ final class PlayingControlPanel {
         // 「点击型」小组件按钮的点击特效(按下整键透明度 80% 再恢复):倍速那几个是"选择型",
         // 靠选中态换色反馈,不套这个特效(用户口径:"一种是选择按钮一种是点击按钮")
         for (int id : new int[]{R.id.long_press_speed, R.id.scale, R.id.player,
-                R.id.render_mode, R.id.video_purify_row, R.id.background_play,
+                R.id.render_mode, R.id.video_purify_row, R.id.video_purify_custom_row,
+                R.id.background_play,
                 R.id.subtitle, R.id.voice, R.id.replay, R.id.refresh, R.id.start_end_reset, R.id.lan_push}) {
             com.github.tvbox.osc.ui.kit.WidgetPressEffect.attach(mBinding.getRoot().findViewById(id));
         }
@@ -134,6 +139,13 @@ final class PlayingControlPanel {
         mBinding.player.setOnClickListener(view -> showPlayerDialog());
         mBinding.renderMode.setOnClickListener(view -> showRenderDialog());
         mBinding.videoPurifyRow.setOnClickListener(view -> showVideoPurifyDialog());
+        // 自定义过滤片段:播放面板直达管理页,不必回设置页找入口
+        mBinding.videoPurifyCustomRow.setOnClickListener(view -> {
+            FastClickCheckUtil.check(view);
+            if (mActivity == null) return;
+            dismissWith(() -> mActivity.startActivity(
+                    new Intent(mActivity, CustomFilterActivity.class)));
+        });
         mBinding.backgroundPlay.setOnClickListener(view -> showBackgroundPlayDialog());
 
         // 其他
@@ -261,14 +273,30 @@ final class PlayingControlPanel {
                 mActivity.getResources().getStringArray(R.array.video_purify_modes)));
         SelectDialog<String> dialog = new SelectDialog<>(mActivity);
         dialog.setTip("广告过滤");
+        // 已勾选「自定义过滤」时再点它仍进编辑页(默认已选项点不动)
+        dialog.setClickSelectedAlso(true);
         dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
             @Override
             public void click(String value, int pos) {
                 dialog.cancel();
-                if (pos == current) return;
+                // 点已选中的「自定义过滤」:不切模式,但直接进入片段编辑页
+                if (pos == current) {
+                    if (pos == PlayConfig.VIDEO_PURIFY_CUSTOM && mActivity != null) {
+                        dismissWith(() -> mActivity.startActivity(
+                                new Intent(mActivity, CustomFilterActivity.class)));
+                    }
+                    return;
+                }
                 updateVideoPurifyUi(pos);
                 mBinding.videoPurifyRow.setEnabled(false);
-                dismissWith(() -> mController.setVideoPurifyMode(pos));
+                // 选到自定义过滤就直接进编辑页,与设置页保持一致,不再只弹找不到入口的 toast
+                final boolean jumpCustom = pos == PlayConfig.VIDEO_PURIFY_CUSTOM;
+                dismissWith(() -> {
+                    mController.setVideoPurifyMode(pos);
+                    if (jumpCustom && mActivity != null) {
+                        mActivity.startActivity(new Intent(mActivity, CustomFilterActivity.class));
+                    }
+                });
             }
 
             @Override

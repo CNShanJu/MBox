@@ -4,6 +4,8 @@ import android.content.Context;
 import android.content.res.AssetFileDescriptor;
 import android.net.Uri;
 import android.net.TrafficStats;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Surface;
 import android.view.SurfaceHolder;
 
@@ -12,6 +14,7 @@ import androidx.media3.common.C;
 import androidx.media3.common.Format;
 import androidx.media3.common.util.UnstableApi;
 
+import androidx.media3.datasource.HttpDataSource;
 import androidx.media3.exoplayer.DefaultLoadControl;
 import androidx.media3.exoplayer.DefaultRenderersFactory;
 import androidx.media3.exoplayer.ExoPlaybackException;
@@ -173,8 +176,11 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         mMediaSource = null;
         // 走 SimpleCache 数据源的条件:master 开启且(边播边缓存 或 下一集预载)。
         // 下一集预载的字节落在同一份 SimpleCache,切集时必须同样走缓存数据源才能命中。
+        // 本机回环地址必须排除:净化清单固定走 /purify.m3u8,内容每次起播都会变,
+        // 一旦落盘,切集/换片会命中上一集的清单(画面还是上一个、分片鉴权过期后 403)。
         boolean useDiskCache = PlayConfig.isPlayCacheEnabled()
-                && (PlayConfig.isCacheWhilePlay() || PlayConfig.isPreloadNextEnabled());
+                && (PlayConfig.isCacheWhilePlay() || PlayConfig.isPreloadNextEnabled())
+                && !isLocalLoopback(path);
         // 只开预载时允许命中已有缓存,不能因此继续把当前视频写入磁盘。
         mMediaSource = mMediaSourceHelper.getMediaSource(path, headers, useDiskCache, errorCode,
                 PlayConfig.isCacheWhilePlay());
@@ -190,6 +196,20 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
             if ("User-Agent".equalsIgnoreCase(key)) return true;
         }
         return false;
+    }
+
+    /** 本机回环地址(净化清单/本机代理入口):内容随每次起播变化,不能进入磁盘播放缓存。 */
+    private static boolean isLocalLoopback(String path) {
+        if (path == null || path.isEmpty()) return false;
+        try {
+            Uri uri = Uri.parse(path);
+            String host = uri.getHost();
+            if (host == null) return false;
+            return "127.0.0.1".equals(host) || "localhost".equalsIgnoreCase(host)
+                    || "::1".equals(host) || "[::1]".equals(host);
+        } catch (Throwable ignored) {
+            return false;
+        }
     }
 
     @Override
@@ -286,18 +306,7 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     public void release() {
         failureKind = PlaybackFailureKind.UNKNOWN;
         final ExoPlayer player = mMediaPlayer;
-        // 先摘监听器并置空引用:晚到的回调(加载/轨道/错误)不能再打到正在释放的内核上。
-        if (player != null) {
-            try {
-                player.removeListener(this);
-            } catch (Throwable ignored) {
-            }
-            try {
-                player.removeAnalyticsListener(playbackProbe);
-            } catch (Throwable ignored) {
-            }
-            mMediaPlayer = null;
-        }
+        mMediaPlayer = null;
         lastRxBytes = -1;
         lastSampleTime = 0;
         smoothSpeed = -1;
@@ -308,28 +317,40 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         lastAvailableTracksProbe = null;
         failedLoadUrl = null;
         if (player == null) return;
-        // 内核释放必须异步、且不能留在调用线程(播放页 onDestroyView 通常在主线程):
-        // Media3 的 ExoPlayer.release() 会同步等待内部播放/解码线程收尾(join),而"播放某些
-        // 源卡死"时那个内部线程正卡在解码器/native 调用上 —— 同步 release 会把主线程一起卡住,
-        // 页面退出顿死;又因为释放没完成,后续新建播放器也被同一个卡死的内部状态拖住,
-        // 表现为"这次卡死后,再进播放页一直是卡死状态"。与 AndroidMediaPlayer 同口径:
-        // 先 stop + 解绑 Surface(降低收尾等待),再丢进模块级串行释放线程异步 release。
-        try {
-            player.stop();
-        } catch (Throwable ignored) {
-        }
-        try {
-            player.setVideoSurface(null);
-        } catch (Throwable ignored) {
-        }
-        releaseAsync(() -> {
+        final String summary = sourceSummary;
+        Handler handler = new Handler(player.getApplicationLooper());
+        Runnable releaseTask = () -> {
+            try {
+                player.removeListener(this);
+            } catch (Throwable ignored) {
+            }
+            try {
+                player.removeAnalyticsListener(playbackProbe);
+            } catch (Throwable ignored) {
+            }
+            try {
+                player.stop();
+            } catch (Throwable ignored) {
+            }
+            // 这里不要再手动 setVideoSurface(null)：
+            // - VideoView.release() 已在内核存活时通过 detachSurface() 安全解绑过 Surface；
+            // - Media3 的 release() 内部会按 renderer→codec 的正确顺序清理 Surface/解码器；
+            // - 手动解绑会走 MediaCodecVideoRenderer.setOutputSurfaceV23 →
+            //   SynchronousMediaCodecAdapter.setOutputSurface → MediaCodec.native_setSurface，
+            //   在部分 TV 盒子驱动(本类已 forceDisableMediaCodecAsynchronousQueueing 走同步队列)
+            //   上是已知的 native SIGSEGV 点(崩溃线程 MediaCodec_loop)。
             try {
                 player.release();
-            } catch (Throwable e) {
-                // 必须兜 Throwable:native 释放失败抛的是 Error,只 catch Exception 会逃到释放线程上
-                PlaybackErrorReporter.failure("Media3", "释放", sourceSummary, e);
+            } catch (Throwable error) {
+                PlaybackErrorReporter.failure("Media3", "释放", summary, error);
             }
-        });
+        };
+        // Media3 要求所有 Player 访问都在 application looper 上(后台线程调用会被判为错误线程)。
+        // 调用方在主线程时同步执行:播放页 onDestroyView 返回前内核即已释放,不留"已退出还在播"的窗口。
+        // 代价:ExoPlayer.release() 会等内部播放/解码线程收尾(join),解码器卡死时主线程会随之阻塞;
+        // 原异步方案(丢到模块级串行释放线程)正是为避开这一点。此改动需真机回归"卡死源退出播放页"场景。
+        if (Looper.myLooper() == handler.getLooper()) releaseTask.run();
+        else handler.post(releaseTask);
     }
 
     @Override
@@ -512,12 +533,13 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
                 if (mMediaSource != null && mMediaPlayer != null) start();
             } catch (RuntimeException retryError) {
                 path = null;
+                failureKind = classifyFailure(error);
                 PlaybackErrorReporter.failure("Media3", "重新请求播放源", sourceSummary, retryError);
                 if (mPlayerEventListener != null) mPlayerEventListener.onError();
             }
             return;
         }
-        failureKind = classifyFailure(error.errorCode);
+        failureKind = classifyFailure(error);
         PlaybackErrorReporter.failure("Media3", "播放回调", failureSource(error), describeFailure(error));
         if (mPlayerEventListener != null) {
             mPlayerEventListener.onError();
@@ -557,6 +579,28 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
     }
 
     /** 仅按明确的 Media3 错误码分类；泛化 IO 与清单损坏不等于连接不可达。 */
+    static PlaybackFailureKind classifyFailure(@NonNull PlaybackException error) {
+        if (error.errorCode == PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS
+                && isAuthRejected(error)) {
+            return PlaybackFailureKind.SOURCE_HTTP_REJECTED;
+        }
+        return classifyFailure(error.errorCode);
+    }
+
+    /** 源站以 401/403 拒绝:这类失败换一套请求头仍有成功机会,不算"地址不可达"。 */
+    private static boolean isAuthRejected(@NonNull PlaybackException error) {
+        Throwable cause = error.getCause();
+        if (cause instanceof HttpDataSource.InvalidResponseCodeException) {
+            return isAuthRejectedCode(((HttpDataSource.InvalidResponseCodeException) cause).responseCode);
+        }
+        return false;
+    }
+
+    /** 纯静态、无 Android 依赖,便于 JVM 单测锁定 401/403 判定口径。 */
+    static boolean isAuthRejectedCode(int responseCode) {
+        return responseCode == 401 || responseCode == 403;
+    }
+
     static PlaybackFailureKind classifyFailure(int errorCode) {
         switch (errorCode) {
             case PlaybackException.ERROR_CODE_IO_NETWORK_CONNECTION_FAILED:

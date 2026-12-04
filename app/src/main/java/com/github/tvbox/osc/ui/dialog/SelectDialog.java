@@ -43,6 +43,8 @@ public class SelectDialog<T> extends AppCenterPopupView {
     /** 可选:长按列表项 / 行样式(都透传给内部 adapter;不设时行为与以前完全一致) */
     private SelectDialogAdapter.OnItemLongClickListener<T> itemLongClickListener;
     private SelectDialogAdapter.RowStyle<T> rowStyle;
+    /** 已选中项是否也回调 click(默认 false,保持既有行为;广告过滤弹窗开启) */
+    private boolean clickSelectedAlso = false;
     /** 可选固定页脚(不随列表滚动);见 {@link #setFooterView} */
     private View footerView;
 
@@ -354,6 +356,13 @@ public class SelectDialog<T> extends AppCenterPopupView {
         if (adapter != null) adapter.setRowStyle(style);
     }
 
+    /** 已选中项是否也回调 click;须在 {@link #show()} 前调用(onCreate 渲染时应用) */
+    public void setClickSelectedAlso(boolean enable) {
+        this.clickSelectedAlso = enable;
+        SelectDialogAdapter<T> adapter = currentAdapter();
+        if (adapter != null) adapter.setClickSelectedAlso(enable);
+    }
+
     /**
      * 可选:固定页脚(**不随列表滚动**)。用于放"动作入口"这类东西(如主题弹窗的「自定义主题颜色」)——
      * 放在列表里会跟着一起滚,用户滚到底才看得见;放页脚则始终可见,而且不必伪装成"可勾选的选项行"。
@@ -431,5 +440,6 @@ public class SelectDialog<T> extends AppCenterPopupView {
     private void applyExtras(SelectDialogAdapter<T> adapter) {
         if (itemLongClickListener != null) adapter.setOnItemLongClickListener(itemLongClickListener);
         if (rowStyle != null) adapter.setRowStyle(rowStyle);
+        adapter.setClickSelectedAlso(clickSelectedAlso);
     }
 }

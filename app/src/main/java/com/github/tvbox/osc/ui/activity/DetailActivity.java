@@ -876,8 +876,16 @@ public class DetailActivity extends BaseVbActivity<ActivityDetailBinding>
         int previousIndex = vodInfo.playIndex;
         if (!episodeSelection.select(vodInfo, position)) return;
         boolean reload = previousIndex != position || !TextUtils.equals(previousFlag, vodInfo.playFlag);
+        com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER, "选集: flag="
+                + vodInfo.playFlag + " index=" + vodInfo.playIndex + " reload=" + reload
+                + " preview=" + showPreview + " fragment=" + (playFragment != null));
         refreshList();
         if (!showPreview || reload || reloadWithChangeLine) jumpToPlay();
+        else if (playFragment != null && !playFragment.isPlaybackPrepared()) {
+            // 点的是当前集但播放器未就绪(起播失败停在失败页):显式重试这一集。
+            // 原实现 reload=false 时什么都不做,用户会以为"选集没效果"。
+            playFragment.play(false);
+        }
     }
 
     private void jumpToPlay() {
@@ -887,13 +895,22 @@ public class DetailActivity extends BaseVbActivity<ActivityDetailBinding>
         int epoch = ++playbackSelectionEpoch;
         int detailEpoch = detailRequestEpoch;
         playFragment.runWhenPlaybackReady(() -> {
+            com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER,
+                    "选集起播回调: epoch=" + epoch + "/" + playbackSelectionEpoch
+                            + " detail=" + detailEpoch + "/" + detailRequestEpoch
+                            + " finishing=" + isFinishing() + " destroyed=" + isDestroyed());
             if (epoch == playbackSelectionEpoch && detailEpoch == detailRequestEpoch
                     && !isFinishing() && !isDestroyed()) startPlaybackForCurrentVod();
         });
     }
 
     private void startPlaybackForCurrentVod() {
-        if (!isCurrentDetail(vodInfo) || !HistoryEntryNavigator.hasPlayableSnapshot(vodInfo)) {
+        boolean currentDetail = isCurrentDetail(vodInfo);
+        boolean playable = HistoryEntryNavigator.hasPlayableSnapshot(vodInfo);
+        com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER,
+                "选集起播守卫: currentDetail=" + currentDetail + " playable=" + playable
+                        + " epoch=" + startedPlaybackEpoch + "/" + playbackSelectionEpoch);
+        if (!currentDetail || !playable) {
             // 以前这里是静默 return:详情还没就绪/没有可播剧集时用户点播放毫无反应,也查不出原因
             com.github.tvbox.osc.log.LogStore.log(com.github.tvbox.osc.log.Category.PLAYER,
                     "放弃起播: 详情未就绪或无可播剧集, 当前="
@@ -1623,13 +1640,21 @@ public class DetailActivity extends BaseVbActivity<ActivityDetailBinding>
     @Override
     public void onBackPressed() {
         if (DialogCoordinator.dismissSimpleHostPopupOnBack(this)) return;
-        if (mAllSeriesRightDialog != null && mAllSeriesRightDialog.isShow()) {
-            mAllSeriesRightDialog.dismiss();
-            return;
+        if (mAllSeriesRightDialog != null) {
+            // isShow() 只判"状态不是 Dismiss",show 失败/dismiss 未收尾都会为 true;
+            // 再要求它仍挂在窗口上,避免残留对象把返回键永久吞掉。
+            if (mAllSeriesRightDialog.isShow() && mAllSeriesRightDialog.getParent() != null) {
+                mAllSeriesRightDialog.dismiss();
+                return;
+            }
+            mAllSeriesRightDialog = null;
         }
-        if (mAllSeriesBottomDialog != null && mAllSeriesBottomDialog.isShow()) {
-            mAllSeriesBottomDialog.dismiss();
-            return;
+        if (mAllSeriesBottomDialog != null) {
+            if (mAllSeriesBottomDialog.isShow() && mAllSeriesBottomDialog.getParent() != null) {
+                mAllSeriesBottomDialog.dismiss();
+                return;
+            }
+            mAllSeriesBottomDialog = null;
         }
         if (playFragment.hideAllDialogSuccess()) {//fragment有弹窗隐藏并拦截返回
             return;
@@ -1641,6 +1666,31 @@ public class DetailActivity extends BaseVbActivity<ActivityDetailBinding>
         }
         pipExitByBack = true; // 返回键真正退出播放页,onUserLeaveHint 里排除(不算"切后台")
         super.onBackPressed();
+    }
+
+    /**
+     * 应用内跳转统一打标记:{@link #onUserLeaveHint} 不能把"打开自己的页面"当成切后台,
+     * 否则后台播放/画中画设置会生效(画中画还会在 300ms 后强制 enterFullscreen,
+     * 表现为"从自定义过滤片段返回后莫名进入全屏播放")。
+     */
+    @Override
+    public void startActivity(Intent intent) {
+        startInnerActivity(intent, null);
+    }
+
+    @Override
+    public void startActivity(Intent intent, @Nullable Bundle options) {
+        startInnerActivity(intent, options);
+    }
+
+    private void startInnerActivity(Intent intent, @Nullable Bundle options) {
+        navigatingAway = true;
+        try {
+            super.startActivity(intent, options);
+        } catch (Throwable th) {
+            navigatingAway = false; // 跳转失败:别让标记残留,下次真正切后台仍按设置处理
+            throw th;
+        }
     }
 
     @Override
