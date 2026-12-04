@@ -262,7 +262,7 @@
                 android:clipChildren="true">
 
                 <!-- 外边距保证滚动中的文字也离卡片边缘至少 16dp；内边距保留首尾留白。 -->
-                <ScrollView
+                <com.github.tvbox.osc.ui.kit.SafeScrollView
                     android:id="@+id/scroll_log"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
@@ -279,9 +279,9 @@
                         android:textColor="@color/text_foreground"
                         android:textIsSelectable="true"
                         android:textSize="11sp" />
-                </ScrollView>
+                </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
-                <ScrollView
+                <com.github.tvbox.osc.ui.kit.SafeScrollView
                     android:id="@+id/scroll_biz_next"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
@@ -299,7 +299,7 @@
                         android:textColor="@color/text_foreground"
                         android:textIsSelectable="true"
                         android:textSize="11sp" />
-                </ScrollView>
+                </com.github.tvbox.osc.ui.kit.SafeScrollView>
             </FrameLayout>
         </FrameLayout>
 
@@ -311,7 +311,7 @@
             android:clipToOutline="true"
             android:visibility="gone">
 
-            <ScrollView
+            <com.github.tvbox.osc.ui.kit.SafeScrollView
                 android:id="@+id/scroll_error"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
@@ -328,7 +328,7 @@
                     android:textColor="@color/text_foreground"
                     android:textIsSelectable="true"
                     android:textSize="11sp" />
-            </ScrollView>
+            </com.github.tvbox.osc.ui.kit.SafeScrollView>
         </FrameLayout>
 
         <!-- 点击直接滚动到底部 -->

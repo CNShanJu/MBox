@@ -9,6 +9,7 @@ import android.widget.ScrollView;
 import androidx.annotation.NonNull;
 
 import com.github.tvbox.osc.R;
+import com.github.tvbox.osc.ui.kit.SafeScrollView;
 import com.lxj.xpopup.core.CenterPopupView;
 
 /**
@@ -114,7 +115,7 @@ public abstract class AppCenterPopupView extends CenterPopupView {
         if (parent == null || content.getParent() instanceof ScrollView) return;
         int idx = parent.indexOfChild(content);
         parent.removeView(content);
-        ScrollView sv = new ScrollView(getContext());
+        ScrollView sv = new SafeScrollView(getContext());
         sv.setFillViewport(true);
         sv.setOverScrollMode(ScrollView.OVER_SCROLL_NEVER);
         android.view.ViewGroup.LayoutParams lp = content.getLayoutParams();

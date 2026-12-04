@@ -12,7 +12,7 @@
         app:title="导入配置"
         app:titleBold="true" />
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -100,7 +100,7 @@
                 android:textColor="@color/text_sub_foreground"
                 android:textSize="13sp" />
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/btnImportSelected"

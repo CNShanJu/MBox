@@ -35,7 +35,7 @@
     </LinearLayout>
 
     <!-- 行2: 内容(超出则内部滚动, 上下标题/按钮固定不滚动) -->
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:id="@+id/about_scroll"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -79,7 +79,7 @@
                 android:textColor="@color/text_sub_foreground"
                 android:textIsSelectable="true" />
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     <!-- 行3: 免责声明入口(固定底部, 不参与滚动) -->
     <LinearLayout

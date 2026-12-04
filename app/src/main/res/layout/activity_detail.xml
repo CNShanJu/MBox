@@ -24,7 +24,7 @@
             android:paddingBottom="@dimen/dp_10">
         </LinearLayout>
 
-        <ScrollView
+        <com.github.tvbox.osc.ui.kit.SafeScrollView
             android:id="@+id/svDetail"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
@@ -341,7 +341,7 @@
                     android:paddingBottom="8dp"
                     />
             </LinearLayout>
-        </ScrollView>
+        </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     </LinearLayout>
 

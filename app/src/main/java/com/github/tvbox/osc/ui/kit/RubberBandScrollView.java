@@ -6,7 +6,6 @@ import android.os.SystemClock;
 import android.util.AttributeSet;
 import android.view.MotionEvent;
 import android.view.View;
-import android.widget.ScrollView;
 
 import com.github.tvbox.osc.R;
 
@@ -30,7 +29,7 @@ import com.github.tvbox.osc.R;
  * </pre>
  * 代码方式:在实例上调用 {@link #engine()} 取引擎配置即可。
  */
-public class RubberBandScrollView extends ScrollView implements RubberBandEngine.Host {
+public class RubberBandScrollView extends SafeScrollView implements RubberBandEngine.Host {
 
     private final RubberBandEngine mEngine;
 

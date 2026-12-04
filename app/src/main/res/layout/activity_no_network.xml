@@ -6,7 +6,7 @@
      根部显式透明:BaseActivity 的页面背景层(PageBackgroundView)插在内容容器最底层,
      避免样式给 ScrollView 补上背景色后遮住用户背景图。
      可滚动组件按 AGENTS §六保留内边距并 clipToPadding=false(TV/横屏小高度下内容不贴边、不裁死)。 -->
-<ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
+<com.github.tvbox.osc.ui.kit.SafeScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -96,4 +96,4 @@
                 android:text="@string/no_network_got_it" />
         </LinearLayout>
     </LinearLayout>
-</ScrollView>
+</com.github.tvbox.osc.ui.kit.SafeScrollView>

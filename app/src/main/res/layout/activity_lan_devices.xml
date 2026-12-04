@@ -11,7 +11,7 @@
         app:title="MBox 局域网控制台"
         app:titleBold="true" />
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
@@ -63,5 +63,5 @@
                 android:layout_marginTop="8dp"
                 android:orientation="vertical" />
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 </LinearLayout>

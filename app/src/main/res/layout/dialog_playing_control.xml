@@ -17,7 +17,7 @@
     android:paddingBottom="16dp"
     android:background="@drawable/bg_playing_control">
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:scrollbars="none"
@@ -393,6 +393,24 @@
                     app:drawableIconSize="20dp"
                     app:drawableTint="@color/text_foreground"
                     tools:text="过滤" />
+
+                <!-- 自定义过滤片段:直接进管理页,避免选完模式找不到入口 -->
+                <com.github.tvbox.osc.ui.kit.SizedIconTextView
+                    android:id="@+id/video_purify_custom_row"
+                    style="@style/WidgetBtn"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="8dp"
+                    android:contentDescription="进入自定义过滤片段管理"
+                    android:drawablePadding="8dp"
+                    android:drawableRight="@drawable/ic_seek_right"
+                    android:gravity="center"
+                    android:paddingHorizontal="10dp"
+                    android:paddingVertical="4dp"
+                    android:singleLine="true"
+                    android:text="自定义过滤片段"
+                    app:drawableIconSize="14dp"
+                    app:drawableTint="@color/text_foreground" />
             </LinearLayout>
 
             <TextView
@@ -499,5 +517,5 @@
             </HorizontalScrollView>
 
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 </LinearLayout>

@@ -85,7 +85,7 @@
 
     </LinearLayout>
     <!-- 横屏时榜单、常用收藏和历史搜索仍可完整滚动；各块内容按同一宽度居中。 -->
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:id="@+id/scroll_search_suggest"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -247,7 +247,7 @@
         </LinearLayout>
 
     </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     <!-- 搜索结果区:结果列表(满屏宽)为底层,来源列表(固定 140dp)同容器收纳在屏左外;
          内容区向右横滑把来源列表覆盖式滑出、左滑收回,松手自动吸附 -->

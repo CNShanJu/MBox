@@ -8,7 +8,7 @@
     android:paddingTop="20dp"
     android:paddingBottom="20dp">
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -59,7 +59,7 @@
                 android:layout_marginTop="10dp"
                 />
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     <!-- 按钮完全走主题按钮样式 BtnPrimary(btn_confirm_bg 填充 / 文字 btn_confirm_text / 圆角 radius_btn 都来自主题):
          不要再写 android:textColor(以前写死 text_foreground = 页面正文色,在深色主按钮上几乎看不见,等于绕开了主题按钮色板),

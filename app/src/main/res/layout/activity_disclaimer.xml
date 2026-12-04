@@ -33,7 +33,7 @@
             android:textSize="12sp" />
     </LinearLayout>
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -52,7 +52,7 @@
             android:text="@string/disclaimer_content"
             android:textColor="@color/text_foreground"
             android:textSize="12sp" />
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     <LinearLayout
         android:layout_width="match_parent"
