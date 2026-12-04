@@ -254,6 +254,10 @@
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"/>
         <activity
+            android:name=".ui.activity.CustomFilterActivity"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:exported="false"/>
+        <activity
             android:name=".ui.activity.PlaybackCacheActivity"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:exported="false"/>

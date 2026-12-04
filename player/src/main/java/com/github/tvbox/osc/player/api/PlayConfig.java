@@ -1,8 +1,10 @@
 package com.github.tvbox.osc.player.api;
 
 import com.github.tvbox.osc.config.PrefsDataStore;
+import com.github.tvbox.osc.config.PurifyConfig;
 
 import java.util.Arrays;
+import java.util.Collection;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -39,7 +41,7 @@ public final class PlayConfig {
     private static final String KEY_PLAY_CACHE_CAPACITY = "play_cache_capacity_mb";
     private static final String KEY_BACKGROUND_PLAY_TYPE = "background_play_type";
     private static final String KEY_VIDEO_PURIFY = "video_purify";
-    private static final String KEY_VIDEO_PURIFY_MODE = "video_purify_mode";
+    private static final String KEY_VIDEO_PURIFY_MODE = PurifyConfig.KEY_VIDEO_PURIFY_MODE;
     private static final String KEY_VIDEO_SPEED = "video_speed";
     private static final String KEY_SUBTITLE_OPEN = "subtitle_open";
     private static final String KEY_SUBTITLE_TEXT_SIZE = "subtitle_text_size";
@@ -49,7 +51,11 @@ public final class PlayConfig {
 
     public static final int VIDEO_PURIFY_OFF = 0;
     public static final int VIDEO_PURIFY_FILTER = 1;
-    public static final int VIDEO_PURIFY_ENHANCED = 2;
+    /** 原「增强过滤」档已改为「自定义过滤」，值 2 不变以兼容存量配置与备份。 */
+    public static final int VIDEO_PURIFY_CUSTOM = PurifyConfig.VIDEO_PURIFY_CUSTOM;
+    /** @deprecated 历史常量名，新代码请用 {@link #VIDEO_PURIFY_CUSTOM}。 */
+    @Deprecated
+    public static final int VIDEO_PURIFY_ENHANCED = VIDEO_PURIFY_CUSTOM;
     public static final float DEFAULT_VIDEO_SPEED = 3.0f;
     private static final List<Float> VIDEO_SPEED_OPTIONS = Collections.unmodifiableList(
             Arrays.asList(2.0f, 3.0f, 4.0f, 5.0f));
@@ -173,6 +179,17 @@ public final class PlayConfig {
         return v < min ? min : (v > max ? max : v);
     }
 
+    /** 避免用 String.join（API 26），保持 minSdk 24 可用。 */
+    private static String joinFragments(List<String> fragments) {
+        if (fragments == null || fragments.isEmpty()) return "";
+        StringBuilder sb = new StringBuilder();
+        for (String fragment : fragments) {
+            if (sb.length() > 0) sb.append('\n');
+            sb.append(fragment);
+        }
+        return sb.toString();
+    }
+
     /** 后台播放：0 关闭 1 开启 2 画中画，默认 0 */
     public static int getBackgroundPlayType() {
         int mode = PrefsDataStore.getInt(KEY_BACKGROUND_PLAY_TYPE, 0);
@@ -182,12 +199,12 @@ public final class PlayConfig {
     /** 广告过滤模式。旧布尔设置映射到关闭/原有过滤，默认仍是原有过滤。 */
     public static int getVideoPurifyMode() {
         int mode = PrefsDataStore.getInt(KEY_VIDEO_PURIFY_MODE, -1);
-        if (mode >= VIDEO_PURIFY_OFF && mode <= VIDEO_PURIFY_ENHANCED) return mode;
+        if (mode >= VIDEO_PURIFY_OFF && mode <= VIDEO_PURIFY_CUSTOM) return mode;
         return PrefsDataStore.getBoolean(KEY_VIDEO_PURIFY, true)
                 ? VIDEO_PURIFY_FILTER : VIDEO_PURIFY_OFF;
     }
 
-    /** 兼容旧调用方：增强过滤同样属于已开启。 */
+    /** 兼容旧调用方：自定义过滤同样属于已开启。 */
     public static boolean isVideoPurify() {
         return getVideoPurifyMode() != VIDEO_PURIFY_OFF;
     }
@@ -280,7 +297,7 @@ public final class PlayConfig {
     }
 
     public static void setVideoPurifyMode(int mode) {
-        if (mode < VIDEO_PURIFY_OFF || mode > VIDEO_PURIFY_ENHANCED) return;
+        if (mode < VIDEO_PURIFY_OFF || mode > VIDEO_PURIFY_CUSTOM) return;
         if (getVideoPurifyMode() == mode && PrefsDataStore.contains(KEY_VIDEO_PURIFY_MODE)) return;
         PrefsDataStore.put(KEY_VIDEO_PURIFY_MODE, mode);
         // Retain the old key for older backups/app versions; the new mode key is authoritative.
@@ -290,6 +307,47 @@ public final class PlayConfig {
 
     public static void setVideoPurify(boolean on) {
         setVideoPurifyMode(on ? VIDEO_PURIFY_FILTER : VIDEO_PURIFY_OFF);
+    }
+
+    /** 自定义过滤片段（HLS 分片 URL 子串），播放与下载共用同一份。 */
+    public static List<String> getVideoPurifyCustomFragments() {
+        return PurifyConfig.customFragments();
+    }
+
+    /** 首次打开自定义过滤片段页时调用：把出厂默认片段写入列表一次（之后随用户编辑）。 */
+    public static void seedVideoPurifyDefaultFragmentsOnce() {
+        PurifyConfig.seedDefaultFragmentsOnce();
+    }
+
+    /** 设置页/自定义过滤页写入；归一化后落盘并广播变更。 */
+    public static void setVideoPurifyCustomFragments(List<String> fragments) {
+        PurifyConfig.setCustomFragments(fragments);
+        fireChanged();
+    }
+
+    /** 规则条数上限（界面与导入校验共用）。 */
+    public static int getVideoPurifyMaxRules() {
+        return PurifyConfig.MAX_FRAGMENT_COUNT;
+    }
+
+    /** 单条规则字数上限（界面与导入校验共用）。 */
+    public static int getVideoPurifyMaxRuleLength() {
+        return PurifyConfig.MAX_FRAGMENT_LENGTH;
+    }
+
+    /**
+     * 合并导入的规则并落盘：现有规则在前、按大小写不敏感去重、总量不超上限。
+     * 返回新增/重复/超限与合并后的总数，供界面如实提示；没有新增时不触发变更广播。
+     */
+    public static PurifyMergeResult mergeVideoPurifyCustomFragments(Collection<String> fragments) {
+        PurifyConfig.MergeOutcome outcome = PurifyConfig.merge(
+                PurifyConfig.customFragments(), fragments);
+        if (outcome.getAdded() > 0) {
+            PurifyConfig.setCustomFragments(outcome.getMerged());
+            fireChanged();
+        }
+        return new PurifyMergeResult(outcome.getAdded(), outcome.getDuplicated(),
+                outcome.getOverflow(), outcome.getMerged().size());
     }
 
     public static void setVideoSpeed(float v) {
@@ -352,6 +410,7 @@ public final class PlayConfig {
         cfg.put(KEY_BACKGROUND_PLAY_TYPE, getBackgroundPlayType());
         cfg.put(KEY_VIDEO_PURIFY, isVideoPurify());
         cfg.put(KEY_VIDEO_PURIFY_MODE, getVideoPurifyMode());
+        cfg.put(PurifyConfig.KEY_CUSTOM_FRAGMENTS, joinFragments(PurifyConfig.customFragments()));
         cfg.put(KEY_VIDEO_SPEED, getVideoSpeed());
         cfg.put(KEY_SUBTITLE_OPEN, isSubtitleOpen());
         cfg.put(KEY_SUBTITLE_TEXT_SIZE, getSubtitleTextSize());
@@ -379,13 +438,17 @@ public final class PlayConfig {
         if ((v = cfg.get(KEY_VIDEO_PURIFY_MODE)) instanceof Number) {
             double value = ((Number) v).doubleValue();
             int mode = (int) value;
-            if (value == mode && mode >= VIDEO_PURIFY_OFF && mode <= VIDEO_PURIFY_ENHANCED) {
+            if (value == mode && mode >= VIDEO_PURIFY_OFF && mode <= VIDEO_PURIFY_CUSTOM) {
                 setVideoPurifyMode(mode);
                 importedPurifyMode = true;
             }
         }
         if (!importedPurifyMode && (v = cfg.get(KEY_VIDEO_PURIFY)) instanceof Boolean) {
             setVideoPurify((Boolean) v);
+        }
+        if ((v = cfg.get(PurifyConfig.KEY_CUSTOM_FRAGMENTS)) instanceof String) {
+            PurifyConfig.setCustomFragments(
+                    PurifyConfig.fromJoined((String) v));
         }
         if ((v = cfg.get(KEY_VIDEO_SPEED)) instanceof Number) setVideoSpeed(((Number) v).floatValue());
         if ((v = cfg.get(KEY_SUBTITLE_OPEN)) instanceof Boolean) setSubtitleOpen((Boolean) v);

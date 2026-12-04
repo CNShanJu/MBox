@@ -2,7 +2,9 @@ package com.github.tvbox.osc.util;
 
 import java.net.URI;
 import java.util.ArrayList;
+import java.util.Collection;
 import java.util.List;
+import java.util.Locale;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -26,7 +28,93 @@ import java.util.regex.Pattern;
 public final class M3u8Purifier {
     private static final Pattern URI_ATTRIBUTE = Pattern.compile("URI=\"([^\"]*)\"");
 
+    /**
+     * 精准片段地址规则前缀。带此前缀的规则只按分片 URL 的 path 匹配(忽略域名与 query/片段),
+     * 因此同一个片段即使从不同域名/带不同签名参数请求也能命中;无前缀的规则仍是关键词子串匹配,
+     * 保持存量配置与备份兼容。
+     */
+    public static final String PATH_RULE_PREFIX = "path:";
+
+    /**
+     * EXTINF 规则前缀：按分片自己的 {@code #EXTINF:...} 行匹配（含时长与标题文字），
+     * 而不是按分片 URL。适用于广告标记只写在 EXTINF 标题里、URL 毫无特征的资源。
+     * 除了标准写法 {@code extinf:用户词}，也接受手输的 {@code #EXTINF:用户词} / {@code #EXTINF 用户词}。
+     */
+    public static final String EXTINF_RULE_PREFIX = "extinf:";
+
+    /** 规则模式：关键词（分片 URL 子串）。 */
+    public static final int RULE_KEYWORD = 0;
+    /** 规则模式：精准片段地址（只比较 URL path）。 */
+    public static final int RULE_PATH = 1;
+    /** 规则模式：EXTINF 行子串。 */
+    public static final int RULE_EXTINF = 2;
+
     private M3u8Purifier() {
+    }
+
+    /** 该规则是否为精准片段地址规则(前缀大小写不敏感)。 */
+    public static boolean isPathRule(String value) {
+        if (value == null) return false;
+        String v = value.trim();
+        return v.regionMatches(true, 0, PATH_RULE_PREFIX, 0, PATH_RULE_PREFIX.length());
+    }
+
+    /**
+     * EXTINF 前缀长度；不是 EXTINF 规则返回 -1。
+     * 兼容三种用户输入：{@code extinf:词}、{@code #EXTINF:词}、{@code #EXTINF 词}。
+     */
+    private static int extinfPrefixLength(String value) {
+        if (value == null) return -1;
+        String v = value.trim();
+        if (v.regionMatches(true, 0, EXTINF_RULE_PREFIX, 0, EXTINF_RULE_PREFIX.length())) {
+            return EXTINF_RULE_PREFIX.length();
+        }
+        String hashForm = "#extinf";
+        if (!v.regionMatches(true, 0, hashForm, 0, hashForm.length())) return -1;
+        int i = hashForm.length();
+        if (i >= v.length() || (v.charAt(i) != ':' && !Character.isWhitespace(v.charAt(i)))) return -1;
+        while (i < v.length() && (v.charAt(i) == ':' || Character.isWhitespace(v.charAt(i)))) i++;
+        return i;
+    }
+
+    /** 该规则是否为 EXTINF 规则(前缀大小写不敏感)。 */
+    public static boolean isExtinfRule(String value) {
+        return extinfPrefixLength(value) >= 0;
+    }
+
+    /** 规则模式，供 UI 编辑时反推单选状态。 */
+    public static int ruleMode(String value) {
+        if (isPathRule(value)) return RULE_PATH;
+        if (isExtinfRule(value)) return RULE_EXTINF;
+        return RULE_KEYWORD;
+    }
+
+    /** 去掉规则前缀,得到展示/编辑用的原文(精准规则为 path 表达式,关键词规则原样)。 */
+    public static String ruleValue(String value) {
+        if (value == null) return "";
+        String v = value.trim();
+        if (isPathRule(v)) return v.substring(PATH_RULE_PREFIX.length()).trim();
+        int extinfPrefix = extinfPrefixLength(v);
+        return extinfPrefix >= 0 ? v.substring(extinfPrefix).trim() : v;
+    }
+
+    /** 把输入值按模式打包成存储值；会先剥掉已有前缀，避免切换模式时前缀叠加。 */
+    public static String buildRule(String value, int mode) {
+        String v = value == null ? "" : value.trim();
+        if (ruleMode(v) != RULE_KEYWORD) v = ruleValue(v);
+        switch (mode) {
+            case RULE_PATH:
+                return PATH_RULE_PREFIX + v;
+            case RULE_EXTINF:
+                return EXTINF_RULE_PREFIX + v;
+            default:
+                return v;
+        }
+    }
+
+    /** 兼容旧调用方：{@code true} 表示精准地址模式，其余为关键词模式。 */
+    public static String buildRule(String value, boolean pathMode) {
+        return buildRule(value, pathMode ? RULE_PATH : RULE_KEYWORD);
     }
 
     /** 去掉开头的 BOM(U+FEFF)与前导空白 */
@@ -100,16 +188,216 @@ public final class M3u8Purifier {
     }
 
     /**
-     * Keep the existing minority-URL filter as the first pass, then remove ad breaks explicitly
-     * delimited by CUE-OUT/CUE-IN when the playlist is simple enough to rewrite safely.
-     * A missing or ambiguous cue leaves the first pass result unchanged.
+     * 自定义过滤:命中用户规则的分片整段删除,连同它自己的 {@code #EXTINF} 等专属标签一起去掉,
+     * 避免留下空条目。规则分三类,可混用:
+     * <ul>
+     *   <li>关键词(无前缀)：分片 URL 的子串；</li>
+     *   <li>{@code path:}：只比较分片 URL 的 path，忽略域名与 query；</li>
+     *   <li>{@code extinf:}：比较分片自己的 {@code #EXTINF:...} 行（含标题文字），不碰 URL。</li>
+     * </ul>
+     *
+     * <p>采取保守策略:清单含字节范围/fMP4 init/多码率/CUE 标记等
+     * 会影响分片序号或解密上下文的结构时返回 null,调用方回退原清单 —— 删错一片比不过滤更糟。
+     * 片头/中插广告常见的结构仍可改写:{@code METHOD=NONE} 明文段、带显式 IV 的 AES-128、
+     * {@code #EXT-X-MEDIA-SEQUENCE:0}、静态点播清单(VOD/ENDLIST)里的 {@code #EXT-X-DISCONTINUITY}。
+     * 缺省 IV 的 AES-128 按媒体序号取 IV,删段会解密错位,继续放弃。全部分片都被命中时也返回 null,
+     * 避免把清单删空。
+     *
+     * @param playlistUrl 清单原始地址(用于把相对分片地址补成绝对地址后再匹配)
+     * @param fragments   用户自定义片段,可为空(空则不做任何处理)
+     * @return 净化后的 m3u8;无需处理或不可安全改写时返回 null
      */
-    public static String removeAds(String playlistUrl, String m3u8content) {
-        if (playlistUrl == null) return null;
-        String minorityResult = removeMinorityUrl(playlistDirectory(playlistUrl), m3u8content);
-        String cueResult = removeCueSignaledAds(playlistUrl,
-                minorityResult == null ? m3u8content : minorityResult);
-        return cueResult == null ? minorityResult : cueResult;
+    public static String removeCustomFragments(String playlistUrl, String m3u8content,
+                                               Collection<String> fragments) {
+        if (playlistUrl == null || fragments == null || fragments.isEmpty()) return null;
+        List<String> keywordNeedles = new ArrayList<>();
+        List<String> pathNeedles = new ArrayList<>();
+        List<String> extinfNeedles = new ArrayList<>();
+        for (String fragment : fragments) {
+            if (fragment == null) continue;
+            String value = fragment.trim().toLowerCase(Locale.ROOT);
+            if (value.isEmpty()) continue;
+            if (isPathRule(value)) {
+                String path = normalizePath(ruleValue(value));
+                if (!path.isEmpty()) pathNeedles.add(path);
+            } else if (isExtinfRule(value)) {
+                String needle = ruleValue(value);
+                if (!needle.isEmpty()) extinfNeedles.add(needle);
+            } else {
+                keywordNeedles.add(value);
+            }
+        }
+        if (keywordNeedles.isEmpty() && pathNeedles.isEmpty() && extinfNeedles.isEmpty()) return null;
+
+        String content = stripBom(m3u8content);
+        if (!content.startsWith("#EXTM3U")) return null;
+        String lineBreak = content.contains("\r\n") ? "\r\n" : "\n";
+        String[] lines = content.split("\\r?\\n", -1);
+        int totalSegments = 0;
+        boolean hasDiscontinuity = false;
+        boolean isStaticVod = false;
+        for (String raw : lines) {
+            String line = raw.trim();
+            if (isUnsafeForCustomRewrite(line)) return null;
+            if (line.equals("#EXT-X-DISCONTINUITY")) hasDiscontinuity = true;
+            else if (line.equals("#EXT-X-ENDLIST")
+                    || (line.startsWith("#EXT-X-PLAYLIST-TYPE:") && line.contains("VOD"))) isStaticVod = true;
+            if (!line.isEmpty() && line.charAt(0) != '#') totalSegments++;
+        }
+        // 分界标记只在静态点播清单里代表片头/中插广告;直播窗口里的不连续点是时段切换,删段会破坏窗口。
+        if (hasDiscontinuity && !isStaticVod) return null;
+        if (totalSegments < 2) return null;
+
+        String directory = playlistDirectory(playlistUrl);
+        boolean[] drop = new boolean[lines.length];
+        int tagStart = -1;
+        int removed = 0;
+        for (int i = 0; i < lines.length; i++) {
+            String line = lines[i].trim();
+            if (line.isEmpty()) continue;
+            if (line.charAt(0) == '#') {
+                if (tagStart < 0) tagStart = i;
+                continue;
+            }
+            String lower = line.toLowerCase(Locale.ROOT);
+            String absolute = absoluteUrl(directory, line);
+            String lowerAbsolute = absolute.toLowerCase(Locale.ROOT);
+            boolean matched = false;
+            for (String needle : keywordNeedles) {
+                if (lower.contains(needle) || lowerAbsolute.contains(needle)) {
+                    matched = true;
+                    break;
+                }
+            }
+            if (!matched && !pathNeedles.isEmpty()) {
+                String segmentPath = normalizePath(absolute);
+                for (String path : pathNeedles) {
+                    // path 以 "/" 开头,endsWith 天然按路径段对齐:
+                    // /x/seg1.ts 命中规则 /seg1.ts,但不会误伤 /x/seg10.ts 或 /x/seg1.ts.bak
+                    if (segmentPath.equals(path) || segmentPath.endsWith(path)) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            // EXTINF 规则只看当前分片自己的 #EXTINF 行,不碰 URL,也不跨到别的分片。
+            if (!matched && !extinfNeedles.isEmpty()) {
+                for (int j = tagStart >= 0 ? tagStart : 0; j < i; j++) {
+                    String tag = lines[j].trim();
+                    if (!tag.regionMatches(true, 0, "#EXTINF:", 0, 8)) continue;
+                    String lowerTag = tag.toLowerCase(Locale.ROOT);
+                    for (String needle : extinfNeedles) {
+                        if (lowerTag.contains(needle)) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                    if (matched) break;
+                }
+            }
+            if (matched) {
+                // tagStart 是上一条分片之后的第一行标签(含该分片的 #EXTINF 等)。
+                // 对第一条分片,它可能是文件开头,里面混有 #EXTM3U 等全局标签 —— 全局标签必须保留,
+                // 否则净化后的清单不再以 #EXTM3U 开头而被播放器判废。
+                int from = tagStart >= 0 ? tagStart : i;
+                for (int j = from; j < i; j++) {
+                    String tag = lines[j].trim();
+                    if (isPlaylistGlobalTag(tag)) continue; // 保留全局标签
+                    drop[j] = true;
+                }
+                drop[i] = true; // 分片行本身
+                removed++;
+            }
+            tagStart = i + 1;
+        }
+        if (removed == 0 || removed >= totalSegments) return null;
+
+        StringBuilder filtered = new StringBuilder(content.length());
+        for (int i = 0; i < lines.length; i++) {
+            if (drop[i]) continue;
+            if (filtered.length() > 0) filtered.append(lineBreak);
+            filtered.append(lines[i]);
+        }
+        // 本机回环提供净化后的清单,剩余相对地址必须继续指向原始站点。
+        return normalizeForLocalPlayback(playlistUrl, filtered.toString());
+    }
+
+    /**
+     * 归一化精准规则/分片地址为"可比较的片段路径":去掉 scheme、域名、query 与 fragment,
+     * 保留以 {@code /} 开头的路径部分,并以 {@code /} 作为结尾边界。
+     * <ul>
+     *   <li>{@code https://cdn.a/x/seg1.ts?token=7} → {@code /x/seg1.ts}</li>
+     *   <li>{@code /x/seg1.ts} → {@code /x/seg1.ts}</li>
+     *   <li>{@code seg1.ts} → {@code /seg1.ts}</li>
+     * </ul>
+     * 结果以 {@code /} 开头且不带 query;匹配端用 {@code endsWith} 时前面的 "/" 即路径段边界,
+     * 不会让 {@code /seg1} 命中 {@code /seg10}。转换失败(非法 URL)时退化为去 query 后的原串,不抛异常。
+     */
+    private static String normalizePath(String value) {
+        if (value == null) return "";
+        String s = value.trim();
+        // 去 fragment / query(签名参数每次都变,不能参与匹配)
+        int hash = s.indexOf('#');
+        if (hash >= 0) s = s.substring(0, hash);
+        int query = s.indexOf('?');
+        if (query >= 0) s = s.substring(0, query);
+        if (s.isEmpty()) return "";
+        // 去 scheme + 域名,只留路径
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) {
+            int slash = s.indexOf('/', scheme + 3);
+            s = slash >= 0 ? s.substring(slash) : "";
+        }
+        if (s.isEmpty()) return "";
+        if (!s.startsWith("/")) s = "/" + s;
+        return s.toLowerCase(Locale.ROOT);
+    }
+
+    /** 清单级全局/状态标签:删分片时保留,否则清单会失去头标记/版本信息,或后续分片失去密钥上下文而被判废/黑屏。 */
+    private static boolean isPlaylistGlobalTag(String line) {
+        return line.equals("#EXTM3U")
+                || line.startsWith("#EXT-X-VERSION:")
+                || line.startsWith("#EXT-X-TARGETDURATION:")
+                || line.equals("#EXT-X-ENDLIST")
+                || line.startsWith("#EXT-X-PLAYLIST-TYPE:")
+                || line.startsWith("#EXT-X-INDEPENDENT-SEGMENTS")
+                || line.equals("#EXT-X-MEDIA-SEQUENCE:0")
+                // KEY 是状态声明:从该行起对其后所有分片生效,直到下一个 KEY。
+                // 片头广告前声明的 KEY 常被后面的正片复用(同一套 AES 加密),删广告时若把它一起删掉,
+                // 正片会失去解密上下文 → 黑屏。多留一个不再有分片跟随的 KEY 声明是无害的
+                // (后续 KEY 会覆盖它),而删错 KEY 会毁掉整段正片 —— 按"删错比不过滤更糟"保守保留。
+                || line.startsWith("#EXT-X-KEY");
+    }
+
+    /**
+     * 删除分片会改变序号/解密上下文的结构,统一不做自定义过滤。
+     *
+     * <p>按片头/中插广告的实际形态放行三类标记(2026-11):{@code METHOD=NONE} 明文段、
+     * 显式 IV 的 AES-128、{@code #EXT-X-MEDIA-SEQUENCE:0};{@code #EXT-X-DISCONTINUITY}
+     * 放行(静态清单判定在调用处)。缺省 IV 的 AES-128 仍拒绝:它按媒体序号取 IV,
+     * 删掉前面的分片会让后续解密错位。{@code #EXT-X-DISCONTINUITY-SEQUENCE} 同理仍拒绝。
+     */
+    private static boolean isUnsafeForCustomRewrite(String line) {
+        if (line.startsWith("#EXT-X-KEY")) return !isRewritableKey(line);
+        if (line.startsWith("#EXT-X-MEDIA-SEQUENCE")) return !line.equals("#EXT-X-MEDIA-SEQUENCE:0");
+        if (line.equals("#EXT-X-DISCONTINUITY")) return false;
+        if (line.startsWith("#EXT-X-DISCONTINUITY-SEQUENCE")) return true;
+        return line.startsWith("#EXT-X-BYTERANGE")
+                || line.startsWith("#EXT-X-MAP")
+                || line.startsWith("#EXT-X-PROGRAM-DATE-TIME")
+                || line.startsWith("#EXT-X-DATERANGE")
+                || line.startsWith("#EXT-X-START:")
+                || line.startsWith("#EXT-X-STREAM-INF:")
+                || line.startsWith("#EXT-X-I-FRAME-STREAM-INF:")
+                || line.startsWith("#EXT-X-MEDIA:")
+                || isCueOut(line) || isCueIn(line) || isCueOutCont(line);
+    }
+
+    /** 删段后该 KEY 行仍能正确解密后续分片:{@code METHOD=NONE} 或显式 IV 的 AES-128。 */
+    private static boolean isRewritableKey(String line) {
+        String upper = line.toUpperCase(Locale.ROOT);
+        if (upper.contains("METHOD=NONE")) return true;
+        return upper.contains("METHOD=AES-128") && upper.contains("IV=0X");
     }
 
     private static String playlistDirectory(String playlistUrl) {
@@ -122,89 +410,6 @@ public final class M3u8Purifier {
         int slash = playlistUrl.lastIndexOf('/', end - 1);
         if (scheme >= 0 && slash <= scheme + 2) return playlistUrl.substring(0, end) + "/";
         return slash >= 0 ? playlistUrl.substring(0, slash + 1) : "";
-    }
-
-    private static String removeCueSignaledAds(String playlistUrl, String playlist) {
-        String content = stripBom(playlist);
-        if (!content.startsWith("#EXTM3U")) return null;
-        String lineBreak = content.contains("\r\n") ? "\r\n" : "\n";
-        String[] lines = content.split("\\r?\\n", -1);
-        if (!lines[0].trim().equals("#EXTM3U")) return null;
-        boolean ended = false;
-        int totalSegments = 0;
-        for (String raw : lines) {
-            String line = raw.trim();
-            if (line.equals("#EXT-X-ENDLIST")) ended = true;
-            // Removing segments can change implicit IVs, byte offsets, initialization sections,
-            // timing, or rendition alignment. Keep the old filter's result in these cases.
-            if (line.startsWith("#EXT-X-KEY") || line.startsWith("#EXT-X-BYTERANGE")
-                    || line.startsWith("#EXT-X-MAP") || line.startsWith("#EXT-X-MEDIA-SEQUENCE")
-                    || line.startsWith("#EXT-X-DISCONTINUITY")
-                    || line.startsWith("#EXT-X-PROGRAM-DATE-TIME")
-                    || line.startsWith("#EXT-X-DATERANGE")
-                    || line.startsWith("#EXT-X-START:")
-                    || line.startsWith("#EXT-X-STREAM-INF:")
-                    || line.startsWith("#EXT-X-I-FRAME-STREAM-INF:")
-                    || line.startsWith("#EXT-X-MEDIA:")) return null;
-            if (!line.isEmpty() && line.charAt(0) != '#') totalSegments++;
-        }
-        if (!ended || totalSegments < 2) return null;
-
-        List<int[]> adSpans = new ArrayList<>();
-        int start = -1;
-        int segments = 0;
-        int removedSegments = 0;
-        boolean pendingExtinf = false;
-        boolean seenEndlist = false;
-        for (int i = 0; i < lines.length; i++) {
-            String line = lines[i].trim();
-            if (line.isEmpty()) continue;
-            if (line.equals("#EXTM3U")) {
-                if (i != 0) return null;
-            } else if (line.startsWith("#EXTINF:")) {
-                if (pendingExtinf || seenEndlist) return null;
-                pendingExtinf = true;
-            } else if (isCueOut(line)) {
-                if (start >= 0 || pendingExtinf || seenEndlist) return null;
-                start = i;
-                segments = 0;
-            } else if (isCueIn(line)) {
-                if (start < 0 || segments == 0 || pendingExtinf || seenEndlist) return null;
-                adSpans.add(new int[]{start, i});
-                removedSegments += segments;
-                start = -1;
-            } else if (isCueOutCont(line) || line.startsWith("#EXT-OATCLS-SCTE35")) {
-                if (start < 0 || pendingExtinf || seenEndlist) return null;
-            } else if (line.equals("#EXT-X-ENDLIST")) {
-                if (start >= 0 || pendingExtinf || seenEndlist) return null;
-                seenEndlist = true;
-            } else if (line.charAt(0) == '#') {
-                // Keep only unambiguous playlist-wide tags outside a cue span. A tag between
-                // EXTINF and URI, or within a removed span, may change the next segment.
-                if (start >= 0 || pendingExtinf || seenEndlist) return null;
-            } else {
-                if (!pendingExtinf || seenEndlist) return null;
-                pendingExtinf = false;
-                if (start >= 0) segments++;
-            }
-        }
-        if (start >= 0 || pendingExtinf || !seenEndlist || adSpans.isEmpty()
-                || removedSegments >= totalSegments) return null;
-
-        StringBuilder filtered = new StringBuilder(content.length());
-        int spanIndex = 0;
-        for (int i = 0; i < lines.length; i++) {
-            if (spanIndex < adSpans.size() && i == adSpans.get(spanIndex)[0]) {
-                i = adSpans.get(spanIndex)[1];
-                spanIndex++;
-                continue;
-            }
-            if (filtered.length() > 0) filtered.append(lineBreak);
-            filtered.append(lines[i]);
-        }
-        // The cleaned list is served from loopback, so all remaining relative URIs must
-        // continue to resolve against the original playlist URL (including query-only URIs).
-        return normalizeForLocalPlayback(playlistUrl, filtered.toString());
     }
 
     private static boolean isCueOut(String line) {

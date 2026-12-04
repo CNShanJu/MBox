@@ -6,6 +6,7 @@ import android.net.Uri;
 import android.util.Log;
 
 import com.github.tvbox.osc.bean.DownloadTask;
+import com.github.tvbox.osc.config.PurifyConfig;
 import com.github.tvbox.osc.util.PlaylistSnapshot;
 import com.github.tvbox.osc.download.DownloadSubType;
 import com.github.tvbox.osc.state.StorageSpace;
@@ -1583,6 +1584,11 @@ class HlsDownloader {
         // 加密 IV、隐式字节范围和媒体序列不能在净化后按新下标推导。
         if (playlist.contains("#EXT-X-KEY") || playlist.contains("#EXT-X-BYTERANGE")
                 || playlist.contains("#EXT-X-MAP") || playlist.contains("#EXT-X-MEDIA-SEQUENCE")) return null;
+        // 自定义过滤档:与播放侧共用同一份片段规则;下载不能依赖 :player,直接读 core-storage 门面。
+        if (PurifyConfig.isCustomMode()) {
+            return com.github.tvbox.osc.util.M3u8Purifier.removeCustomFragments(
+                    url, playlist, PurifyConfig.customFragments());
+        }
         return com.github.tvbox.osc.util.M3u8Purifier.removeMinorityUrl(dirOfUrl(url), playlist);
     }
     /**

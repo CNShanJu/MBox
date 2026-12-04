@@ -46,6 +46,8 @@ public final class PrefsDataStore {
 
     private static volatile EditStore editor;
     private static volatile ConcurrentHashMap<String, Object> cache = new ConcurrentHashMap<>();
+    /** 仅供本模块配置门面读取 assets(如内置过滤规则文件),不对外发布。 */
+    private static volatile Context appContext;
 
     private static final Object WRITE_LOCK = new Object();
     private static final ThreadLocal<RollbackScope> ROLLBACK_SCOPE = new ThreadLocal<>();
@@ -60,8 +62,14 @@ public final class PrefsDataStore {
     private PrefsDataStore() {
     }
 
+    /** 应用 Context:仅供应同模块配置门面读取 assets;未初始化(JVM 单测)时返回 null。 */
+    static Context getAppContext() {
+        return appContext;
+    }
+
     /** App 启动调用一次(DataStore 为运行权威;DataStore 为运行权威;旧 Hawk 一次性迁移通道已下线退役) */
     public static void init(Context context) {
+        if (context != null) appContext = context.getApplicationContext();
         if (editor != null) return;
         synchronized (PrefsDataStore.class) {
             if (editor != null) return;

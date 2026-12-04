@@ -3,6 +3,6 @@
     <string-array name="video_purify_modes">
         <item>关闭</item>
         <item>过滤</item>
-        <item>增强过滤</item>
+        <item>自定义过滤</item>
     </string-array>
 </resources>

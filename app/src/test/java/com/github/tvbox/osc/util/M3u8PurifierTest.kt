@@ -188,140 +188,353 @@ class M3u8PurifierTest {
     }
 
     @Test
-    fun cueAdBreakRemovesSamePrefixSegmentsMissedByMinorityFilter() {
+    fun customFragmentsRemoveMatchingSegmentsWithTheirExtinf() {
         val content = listOf(
             "#EXTM3U",
             "#EXT-X-TARGETDURATION:4",
             "#EXTINF:4,", "seg_00001.ts",
-            "#EXTINF:4,", "seg_00002.ts",
-            "#EXT-X-CUE-OUT:8",
+            "#EXTINF:4,", "ads_00002.ts",
             "#EXTINF:4,", "seg_00003.ts",
-            "#EXT-X-CUE-OUT-CONT:4/8",
-            "#EXTINF:4,", "seg_00004.ts",
-            "#EXT-X-CUE-IN",
-            "#EXTINF:4,", "seg_00005.ts",
             "#EXT-X-ENDLIST",
-        ).joinToString("\r\n")
+        ).joinToString("\n")
 
-        assertNull(M3u8Purifier.removeMinorityUrl(baseDir, content))
-        val out = M3u8Purifier.removeAds(playlistUrl, content)!!
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("ADS_"))!!
         assertTrue(out.contains("https://cdn.example.com/hls/video/seg_00001.ts"))
-        assertTrue(out.contains("https://cdn.example.com/hls/video/seg_00005.ts"))
-        assertTrue(!out.contains("seg_00003.ts"))
-        assertTrue(!out.contains("seg_00004.ts"))
-        assertTrue(!out.contains("#EXT-X-CUE-"))
-        assertEquals(3, out.split("\r\n").count { it.startsWith("#EXTINF:") })
+        assertTrue(out.contains("seg_00003.ts"))
+        assertTrue(!out.contains("ads_00002.ts"))
+        // 被删分片的 #EXTINF 不能留下空条目
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
     }
 
     @Test
-    fun cuePassRemovesAdsLeftAfterExistingMinorityPass() {
+    fun customFragmentsMatchResolvedAbsoluteUrl() {
         val content = listOf(
             "#EXTM3U",
             "#EXTINF:4,", "movie_00001.ts",
-            "#EXTINF:4,", "movie_00002.ts",
-            "#EXT-X-CUE-OUT:8",
-            "#EXTINF:4,", "movie_00003.ts",
-            "#EXTINF:4,", "ads__00004.ts",
-            "#EXT-X-CUE-IN",
-            "#EXTINF:4,", "movie_00005.ts",
+            "#EXTINF:4,", "promo/ad_00002.ts",
             "#EXT-X-ENDLIST",
         ).joinToString("\n")
 
-        val old = M3u8Purifier.removeMinorityUrl(baseDir, content)!!
-        assertTrue(old.contains("movie_00003.ts"))
-        assertTrue(!old.contains("ads__00004.ts"))
-        val out = M3u8Purifier.removeAds(playlistUrl, content)!!
-        assertTrue(!out.contains("movie_00003.ts"))
-        assertTrue(!out.contains("ads__00004.ts"))
-        assertTrue(out.contains("movie_00005.ts"))
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("/PROMO/AD_"))!!
+        assertTrue(out.contains("movie_00001.ts"))
+        assertTrue(!out.contains("promo/ad_00002.ts"))
     }
 
     @Test
-    fun incompleteOrComplexCuePlaylistKeepsExistingFallback() {
-        val simple = listOf(
+    fun customFragmentsRejectEmptyAllMatchedAndStatefulPlaylists() {
+        val content = listOf(
             "#EXTM3U",
             "#EXTINF:4,", "seg_00001.ts",
-            "#EXT-X-CUE-OUT:4",
             "#EXTINF:4,", "seg_00002.ts",
-            "#EXTINF:4,", "seg_00003.ts",
             "#EXT-X-ENDLIST",
         ).joinToString("\n")
-        assertNull(M3u8Purifier.removeAds(playlistUrl, simple)) // no CUE-IN
-        assertNull(M3u8Purifier.removeAds(playlistUrl,
-            simple.replace("#EXT-X-CUE-OUT:4", "#EXT-X-CUE-IN")))
-        assertNull(M3u8Purifier.removeAds(playlistUrl,
-            simple.replace("#EXT-X-CUE-OUT:4", "#EXT-X-CUE-OUT:4\n#EXT-X-CUE-OUT:4")))
-        assertNull(M3u8Purifier.removeAds(playlistUrl,
-            simple.replace("#EXT-X-ENDLIST", "#EXT-X-CUE-IN"))) // refreshing playlist
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl, content, emptyList()))
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("seg_")))
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("not-present")))
 
-        val paired = simple.replace("#EXT-X-ENDLIST", "#EXT-X-CUE-IN\n#EXT-X-ENDLIST")
-        for (statefulTag in listOf(
-            "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"",
-            "#EXT-X-BYTERANGE:100@0",
-            "#EXT-X-MAP:URI=\"init.mp4\"",
-            "#EXT-X-MEDIA-SEQUENCE:10",
+        val encrypted = content.replace("#EXTM3U", "#EXTM3U\n#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"")
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl, encrypted, listOf("seg_00001")))
+    }
+
+    @Test
+    fun customFragmentsRewritePlainPrefixBeforeExplicitIvAesBody() {
+        // 实测源:片头 17 秒明文广告(METHOD=NONE) → DISCONTINUITY → AES-128 正片(显式 IV)。
+        // 删掉广告段不改变后续解密上下文,应允许改写并保留媒体序号/密钥行。
+        val adDir = "/20261119/eklZ2YH9/1000kb/hls"
+        val movieDir = "https://tsbfask.com:65/20261127/ZlGQAni3/2000kb/hls"
+        val content = listOf(
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            "#EXT-X-TARGETDURATION:6",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXT-X-KEY:METHOD=NONE",
+            "#EXTINF:3,", "$adDir/a1.ts",
+            "#EXTINF:3,", "$adDir/a2.ts",
+            "#EXTINF:0.64,", "$adDir/a3.ts",
             "#EXT-X-DISCONTINUITY",
-            "#EXT-X-PROGRAM-DATE-TIME:2026-10-05T00:00:00Z",
-            "#EXT-X-DATERANGE:ID=\"ad\",CLASS=\"ad\"",
-        )) {
-            assertNull(statefulTag, M3u8Purifier.removeAds(playlistUrl,
-                paired.replace("#EXTM3U", "#EXTM3U\n$statefulTag")))
-        }
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"$movieDir/key.key\",IV=0x00000000000000000000000000000000",
+            "#EXTINF:3,", "$movieDir/m1.ts",
+            "#EXTINF:3,", "$movieDir/m2.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("EKLZ2YH9"))!!
+        assertTrue(!out.contains("eklz2yh9", ignoreCase = true))
+        assertTrue(out.contains("$movieDir/m1.ts"))
+        assertTrue(out.contains("$movieDir/m2.ts"))
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
+        assertTrue(out.contains("#EXT-X-MEDIA-SEQUENCE:0"))
+        assertTrue(out.contains("METHOD=AES-128"))
     }
 
     @Test
-    fun newPassLeavesOldOutputUntouchedWithoutCueMarkers() {
+    fun customFragmentsRewriteMidRollAdsBetweenDiscontinuities() {
         val content = listOf(
             "#EXTM3U",
-            "#EXTINF:4,", "seg_00001.ts",
-            "#EXTINF:4,", "seg_00002.ts",
-            "#EXTINF:4,", "adblock0000.ts",
+            "#EXT-X-TARGETDURATION:6",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x00000000000000000000000000000000",
+            "#EXTINF:3,", "https://cdn.example.com/m/main1.ts",
+            "#EXT-X-DISCONTINUITY",
+            "#EXT-X-KEY:METHOD=NONE",
+            "#EXTINF:3,", "/20261009/RCP0FQBQ/9622kb/hls/ad1.ts",
+            "#EXTINF:3,", "/20261009/RCP0FQBQ/9622kb/hls/ad2.ts",
+            "#EXT-X-DISCONTINUITY",
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x00000000000000000000000000000000",
+            "#EXTINF:3,", "https://cdn.example.com/m/main2.ts",
             "#EXT-X-ENDLIST",
         ).joinToString("\n")
-        assertEquals(M3u8Purifier.removeMinorityUrl(baseDir, content),
-            M3u8Purifier.removeAds(playlistUrl, content))
-        assertEquals(M3u8Purifier.removeMinorityUrl(baseDir, content),
-            M3u8Purifier.removeAds("${baseDir}index.m3u8?redirect=/another/path", content))
+
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("rcp0fqbq"))!!
+        assertTrue(!out.contains("rcp0fqbq", ignoreCase = true))
+        assertTrue(out.contains("main1.ts"))
+        assertTrue(out.contains("main2.ts"))
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
+        // 广告后的分界与 AES 密钥必须留给正片段
+        assertEquals(1, out.split("\n").count { it == "#EXT-X-DISCONTINUITY" })
+        assertEquals(2, out.split("\n").count { it.contains("METHOD=AES-128") })
     }
 
     @Test
-    fun cuePassResolvesQueryOnlySegmentUrisAgainstPlaylistUrl() {
+    fun customFragmentsStillRejectStatefulPlaylists() {
+        val base = listOf(
+            "#EXTM3U",
+            "#EXT-X-TARGETDURATION:6",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXTINF:3,", "https://cdn.example.com/m/keep.ts",
+            "#EXTINF:3,", "/ads/remove.ts",
+            "#EXT-X-ENDLIST",
+        )
+        // AES-128 缺省 IV:删掉前段会让媒体序号前移、解密错位
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl,
+            base.toMutableList().apply { add(1, "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\"") }.joinToString("\n"),
+            listOf("/ads/")))
+        // 媒体序号非 0:删段会改变后续序号
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl,
+            base.toMutableList().apply { add(1, "#EXT-X-MEDIA-SEQUENCE:1") }.joinToString("\n"),
+            listOf("/ads/")))
+        // 直播清单(无 VOD/ENDLIST)里的 DISCONTINUITY 代表时段切换,不改写
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl,
+            listOf(
+                "#EXTM3U",
+                "#EXT-X-TARGETDURATION:6",
+                "#EXT-X-MEDIA-SEQUENCE:0",
+                "#EXTINF:3,", "https://cdn.example.com/m/keep.ts",
+                "#EXT-X-DISCONTINUITY",
+                "#EXTINF:3,", "/ads/remove.ts",
+            ).joinToString("\n"),
+            listOf("/ads/")))
+        // DISCONTINUITY-SEQUENCE:删除分片后序号会变
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl,
+            base.toMutableList().apply { add(1, "#EXT-X-DISCONTINUITY-SEQUENCE:0") }.joinToString("\n"),
+            listOf("/ads/")))
+        // 字节范围/fMP4 init 仍整体放弃
+        assertNull(M3u8Purifier.removeCustomFragments(playlistUrl,
+            base.toMutableList().apply { add(1, "#EXT-X-MAP:URI=\"init.mp4\"") }.joinToString("\n"),
+            listOf("/ads/")))
+    }
+
+    @Test
+    fun pathRuleIgnoresHostAndQuery() {
+        // 同一个人片段:分片行带签名参数,规则写成另一域名 + 另一签名,仍应命中
         val content = listOf(
             "#EXTM3U",
-            "#EXTINF:4,", "?segment=1",
-            "#EXT-X-CUE-OUT:4",
-            "#EXTINF:4,", "?segment=2",
-            "#EXT-X-CUE-IN",
-            "#EXTINF:4,", "?segment=3",
+            "#EXTINF:4,", "https://cdn-a.example.com/ads/game_ad.ts?token=aaa&t=1",
+            "#EXTINF:4,", "seg_00002.ts",
+            "#EXTINF:4,", "https://cdn-a.example.com/ads/game_ad.ts?token=bbb&t=2",
             "#EXT-X-ENDLIST",
         ).joinToString("\n")
 
-        val out = M3u8Purifier.removeAds(playlistUrl, content)!!
-        assertTrue(out.contains("https://cdn.example.com/hls/video/index.m3u8?segment=1"))
-        assertTrue(out.contains("https://cdn.example.com/hls/video/index.m3u8?segment=3"))
-        assertTrue(!out.contains("?segment=2"))
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("path:https://cdn-z.other.com/ads/game_ad.ts?token=zzz"))!!
+        assertEquals(1, out.split("\n").count { it.startsWith("#EXTINF:") })
+        assertTrue(!out.contains("game_ad.ts"))
+        assertTrue(out.contains("seg_00002.ts"))
     }
 
     @Test
-    fun cuePassRejectsAmbiguousSegmentRecords() {
-        val clean = listOf(
+    fun pathRuleRespectsSegmentBoundary() {
+        // 规则 /ads/seg1.ts 不能误伤 /ads/seg10.ts 与 /ads/seg1.ts.bak
+        val content = listOf(
             "#EXTM3U",
-            "#EXTINF:4,", "seg_00001.ts",
-            "#EXT-X-CUE-OUT:4",
-            "#EXTINF:4,", "seg_00002.ts",
-            "#EXT-X-CUE-IN",
-            "#EXTINF:4,", "seg_00003.ts",
+            "#EXTINF:4,", "/ads/seg1.ts",
+            "#EXTINF:4,", "/ads/seg10.ts",
+            "#EXTINF:4,", "/ads/seg1.ts.bak",
+            "#EXTINF:4,", "keep.ts",
             "#EXT-X-ENDLIST",
         ).joinToString("\n")
-        assertNotNull(M3u8Purifier.removeAds(playlistUrl, clean))
-        for (malformed in listOf(
-            clean.replace("#EXT-X-CUE-OUT:4", "#EXT-X-CUE-OUT:4\nseg_00009.ts"),
-            clean.replace("#EXT-X-CUE-OUT:4", "#EXTINF:4,\n#EXT-X-CUE-OUT:4"),
-            clean.replace("#EXT-X-CUE-IN", "#EXTINF:4,\n#EXT-X-CUE-IN"),
-            clean.replace("#EXTINF:4,\nseg_00002.ts", "#EXTINF:4,\n#EXTINF:4,\nseg_00002.ts"),
-            clean.replace("#EXTINF:4,\nseg_00002.ts", "#EXTINF:4,\n#EXT-X-ASSET:ID=\"ad\"\nseg_00002.ts"),
-        )) {
-            assertNull(malformed, M3u8Purifier.removeAds(playlistUrl, malformed))
-        }
+
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("PATH:/ADS/SEG1.TS"))!!
+        assertTrue(!out.contains("/ads/seg1.ts\n"))
+        assertTrue(out.contains("/ads/seg10.ts"))
+        assertTrue(out.contains("/ads/seg1.ts.bak"))
+        assertTrue(out.contains("keep.ts"))
+    }
+
+    @Test
+    fun pathRuleAndKeywordCanCoexist() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,", "keep.ts",
+            "#EXTINF:4,", "promo_extra.ts",
+            "#EXTINF:4,", "/ads/game.ts?x=1",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("promo_", "path:/ads/game.ts"))!!
+        assertTrue(out.contains("keep.ts"))
+        assertTrue(!out.contains("promo_extra.ts"))
+        assertTrue(!out.contains("/ads/game.ts"))
+    }
+
+    @Test
+    fun ruleHelpersRoundTrip() {
+        assertTrue(M3u8Purifier.isPathRule("path:/ads/x.ts"))
+        assertTrue(M3u8Purifier.isPathRule("PATH:/ads/x.ts"))
+        assertTrue(!M3u8Purifier.isPathRule("ad_"))
+        assertEquals("/ads/x.ts", M3u8Purifier.ruleValue("  path:/ads/x.ts  "))
+        assertEquals("ad_", M3u8Purifier.ruleValue("  ad_  "))
+        assertEquals("path:/ads/x.ts", M3u8Purifier.buildRule("/ads/x.ts", true))
+        assertEquals("ad_", M3u8Purifier.buildRule("ad_", false))
+        assertTrue(M3u8Purifier.isExtinfRule("EXTINF:广告"))
+        assertTrue(M3u8Purifier.isExtinfRule("#EXTINF:广告"))
+        assertTrue(M3u8Purifier.isExtinfRule("#EXTINF 广告"))
+        assertTrue(!M3u8Purifier.isExtinfRule("ad_"))
+        assertEquals("广告", M3u8Purifier.ruleValue("  extinf:广告  "))
+        assertEquals("广告", M3u8Purifier.ruleValue("#EXTINF:广告"))
+        assertEquals("extinf:广告", M3u8Purifier.buildRule("广告", M3u8Purifier.RULE_EXTINF))
+        assertEquals("extinf:广告", M3u8Purifier.buildRule("extinf:广告", M3u8Purifier.RULE_EXTINF))
+        assertEquals(M3u8Purifier.RULE_EXTINF, M3u8Purifier.ruleMode("EXTINF:广告"))
+        assertEquals(M3u8Purifier.RULE_KEYWORD, M3u8Purifier.ruleMode("ad_"))
+    }
+
+    @Test
+    fun extinfRuleMatchesSegmentTitleNotUrl() {
+        // 广告标记只在 EXTINF 标题里,分片地址毫无特征
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,正片", "seg_00001.ts",
+            "#EXTINF:5,广告-待删除", "plain_00002.ts",
+            "#EXTINF:4,正片", "seg_00003.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("extinf:广告"))!!
+        assertTrue(out.contains("seg_00001.ts"))
+        assertTrue(out.contains("seg_00003.ts"))
+        assertTrue(!out.contains("plain_00002.ts"))
+        assertTrue(!out.contains("广告-待删除"))
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
+    }
+
+    @Test
+    fun extinfRuleAcceptsFullExtinfTextAndDoesNotMatchUrlOnlyNeedle() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,正片", "seg_00001.ts",
+            "#EXTINF:6,推广活动", "promo_00002.ts",
+            "#EXTINF:4,正片", "keep_00003.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        // 用户手输带 #EXTINF: 的完整写法也要认
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("#EXTINF:6,推广活动"))!!
+        assertTrue(!out.contains("promo_00002.ts"))
+        assertTrue(out.contains("keep_00003.ts"))
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
+
+        // 只在这一片的 URL 里出现、EXTINF 里没有的词,不应命中
+        assertNull(M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("extinf:promo_00002")))
+    }
+
+    @Test
+    fun builtInAdRulesHitRealAdShardsAndSpareMainShards() {
+        // 暴风系实测：正片 /video/xunqinji/<id>/xxxx.ts，博彩广告 /video/adjump/time/<ts>.ts
+        val content = listOf(
+            "#EXTM3U",
+            "#EXT-X-TARGETDURATION:6",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXTINF:3,", "https://s1.fengbao9.com/video/xunqinji/9667144c290b/0000298.ts",
+            "#EXTINF:6,", "https://s1.fengbao9.com/video/adjump/time/17675523364130000001.ts",
+            "#EXTINF:6,", "https://s1.fengbao9.com/video/adjump/time/17675523364140000002.ts",
+            "#EXTINF:3,", "https://s1.fengbao9.com/video/xunqinji/9667144c290b/0000299.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(
+            "https://s1.fengbao9.com/video/xunqinji/index.m3u8", content,
+            listOf("adjump", "redtraffic", "p1ayer", "sponsor", "advertisement"))!!
+        assertTrue(out.contains("0000298.ts"))
+        assertTrue(out.contains("0000299.ts"))
+        assertTrue(!out.contains("adjump", ignoreCase = true))
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
+    }
+
+    @Test
+    fun builtInAdRulesDoNotTouchNormalMainShards() {
+        // 内置规则必须是低误伤的独特广告词：正常正片清单（无广告特征）应原样不改写（返回 null）
+        val content = listOf(
+            "#EXTM3U",
+            "#EXT-X-TARGETDURATION:6",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXTINF:4,", "/20261127/ZlGQAni3/2000kb/hls/m0001.ts",
+            "#EXTINF:4,", "/20261127/ZlGQAni3/2000kb/hls/m0002.ts",
+            "#EXTINF:4,", "/20261127/ZlGQAni3/2000kb/hls/m0003.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        assertNull(M3u8Purifier.removeCustomFragments(
+            "https://tsbfask.com:65/20261127/ZlGQAni3/2000kb/hls/index.m3u8", content,
+            listOf("adjump", "redtraffic", "p1ayer", "sponsor", "advertisement")))
+    }
+
+    @Test
+    fun customFragmentsKeepKeyOwnedByFollowingMainSegments() {
+        // 广告是首片、AES-128(显式 IV)密钥在广告之前声明且被后续正片共用。
+        // 删除广告分片时不能把这条 KEY 一起删掉,否则 main1.ts 失去解密上下文 → 黑屏。
+        val content = listOf(
+            "#EXTM3U",
+            "#EXT-X-VERSION:3",
+            "#EXT-X-PLAYLIST-TYPE:VOD",
+            "#EXT-X-MEDIA-SEQUENCE:0",
+            "#EXT-X-KEY:METHOD=AES-128,URI=\"key.bin\",IV=0x00000000000000000000000000000000",
+            "#EXTINF:4,", "/ads/ad1.ts",
+            "#EXTINF:4,", "main1.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(playlistUrl, content, listOf("path:/ads/ad1.ts"))!!
+        assertTrue(!out.contains("ad1.ts"))
+        assertTrue(out.contains("main1.ts"))
+        // 这条 KEY 属于后续正片,必须保留
+        assertTrue(out.contains("METHOD=AES-128"))
+    }
+
+    @Test
+    fun threeRuleModesCanCoexist() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,正片", "keep.ts",
+            "#EXTINF:4,正片", "promo_extra.ts",
+            "#EXTINF:4,推广", "title_ad.ts",
+            "#EXTINF:4,正片", "/ads/game.ts?x=1",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content,
+            listOf("promo_", "extinf:推广", "path:/ads/game.ts"))!!
+        assertTrue(out.contains("keep.ts"))
+        assertTrue(!out.contains("promo_extra.ts"))
+        assertTrue(!out.contains("title_ad.ts"))
+        assertTrue(!out.contains("/ads/game.ts"))
+        assertEquals(1, out.split("\n").count { it.startsWith("#EXTINF:") })
     }
 }
