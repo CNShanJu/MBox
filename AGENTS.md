@@ -263,12 +263,17 @@ app / feature
    最后**在 `main` 的最新提交上打 `vX.Y.Z` tag**,由 CI 用该 tag 发版。流程固定为:
    `dev 提交/推送 → 验证无问题 → merge 合到 main → 在 main 上打 tag → CI 用 tag 发版`。
    - **分支即通道(2026-12 起,CI 强制)**:`.github/workflows/build-apk.yml` 按触发分支决定产物 ——
-     `dev` 分支 push/手动触发 → **debug 包 = 预发布版本**(debug 签名、包名 `.debug` 后缀、版本名 `X.Y.Z-dev`,
-     产物名 `MBox_v<版本>-dev_debug.apk`,artifact 名 `MBox-dev-apk`,**只上传 Actions Artifact,不建 Release、不同步 Gitee**);
-     `main`/`master` push → **release 包 = 正式版本**(正式签名,artifact 名 `MBox-release-apk`,同样不建 Release);
-     `v*` tag → **正式发布**(release 包 + GitHub Release + Gitee 镜像附件)。
-     `dev` 通道不注入正式签名密钥,产出的 debug 包用 CI 自动生成的 debug 签名(工作流缓存该密钥;
-     缓存丢失后首个 dev 包与旧包签名不同,需卸载重装一次),专供内部验证,不得对外分发。
+     `dev` 分支 push/手动触发 → **debug 包 = 预发布版本**(debug 变体、包名 `.debug` 后缀、版本名 `X.Y.Z-dev`,
+     产物名 `MBox_v<版本>-dev_debug.apk`,artifact 名 `MBox-dev-apk`);除上传 Actions Artifact 外,还会把该包
+     挂到 **tag `dev` 的预发布 Release**(prerelease、滚动更新、只保留最新一份 APK 附件),作为调试版 App
+     检查更新的唯一来源。`main`/`master` push → **release 包 = 正式版本**(正式签名,artifact 名 `MBox-release-apk`,
+     不建 Release);`v*` tag → **正式发布**(release 包 + GitHub Release + Gitee 镜像附件)。
+     两条通道都注入正式签名密钥:debug 包虽为调试变体,但与正式包不同包名(`.debug` 后缀),同源签名让
+     CI dev 包、本机 AS debug 包、后续 dev 包之间可直接覆盖升级;密钥缺失时退回 debug keystore(dev 通道缓存)。
+   - **调试版与正式版的更新通道分开(2026-12)**:`GithubReleaseUpdater` 按已装包名判定 —— 正式版读 release
+     列表(跳过 draft/prerelease、只取正式资产);调试版(`.debug`)只读 tag `dev` 的预发布并只取 debug 包,
+     版本号从附件名解析。`UpdateArchivePolicy` 要求待装 APK 与已装包名完全一致,禁止调试版被正式包顶替
+     (那会装成另一个应用而非升级)。
    - **为什么发版必须走 main**:只有 `v*` tag 才建 GitHub Release 与 Gitee 附件;
      直接在 dev 的提交上打 tag 等于绕过 main,会让 `main` 长期落后于 `dev`,失去"已确认待发布"这层把关。
    - **日常不发版时**:只 `git push origin dev`(GitHub 权威,Gitee 经 Pull 镜像自动跟上),

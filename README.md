@@ -150,7 +150,7 @@ export JAVA_HOME=/path/to/jdk17
 
 | 触发 | 产物 | 说明 |
 | --- | --- | --- |
-| push `dev` | **debug 包**（预发布版本） | 版本名带 `-dev`、包名 `.debug` 后缀、debug 签名，与正式包可共存；只上传 Artifacts，不发 Release |
+| push `dev` | **debug 包**（预发布版本） | 版本名带 `-dev`、包名 `.debug` 后缀，与正式包可共存；上传 Artifacts，并挂到 tag `dev` 的预发布 Release（调试版 App 的更新从这里取） |
 | push `main` / `master` | **release 包**（正式版本） | 正式签名，上传 Artifacts |
 | push `v*` tag | **正式发布** | release 包 + GitHub Release + Gitee 镜像附件 |
 
@@ -160,7 +160,8 @@ export JAVA_HOME=/path/to/jdk17
 
 - **包名**为专属 `com.github.tvbox.osc.mbox`（debug 包为 `.mbox.debug`），可与设备上其他开源 TVBox 应用**共存安装**。
 - **正式签名**为项目专属 `mbox-release.jks`（不入库）；本地读取 `app/keystore.properties`，CI 经 GitHub Secrets 注入。dev 通道的 debug 包不使用正式密钥；`main` 构建缺密钥退回 debug 签名，`v*` 正式 tag 缺密钥中止发布。
-- **dev 包的签名**由 CI 自动生成的 debug 密钥承担，工作流会缓存这份密钥；缓存丢失（过期/重建）后的第一个 dev 包与旧包签名不同，需卸载重装一次。
+- **dev 包的签名**与正式包同源（CI 在 dev 通道同样注入正式密钥），所以 CI 的 dev 包、本机 AS 装的 debug 包、后续 dev 包之间可以直接覆盖升级；密钥缺失时才退回 CI 的 debug 密钥（工作流缓存该密钥，缓存过期后首个包需卸载重装一次）。
+- **调试版的检查更新**只认 tag `dev` 的预发布（只取 debug 包），不会拿到正式包；正式版则只看正式 Release。
 - ⚠️ 换包名 + 换签名后新包是「全新应用」，请妥善备份 `mbox-release.jks` 与口令。
 
 ## 文档导航

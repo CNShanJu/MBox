@@ -19,6 +19,8 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
 import java.util.Locale;
+import java.util.regex.Matcher;
+import java.util.regex.Pattern;
 
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
@@ -26,6 +28,10 @@ import okhttp3.Request;
 /**
  * GitHub Releases 更新实现:从仓库 release 列表取"比当前版本新"的正式发布、匹配 APK 资产并交给
  * {@link UpdateManager} 统一下载(断点续传/暂停继续/全局悬浮圈),安装完成后再触发系统安装器。
+ * <p>
+ * 两条通道,由已装包名决定:正式版看 release 列表(跳过 draft/prerelease,只取正式资产);
+ * 调试版(包名 {@code .debug})看 tag {@value #DEV_RELEASE_TAG} 的预发布,只取 debug 包 ——
+ * 调试包与正式包包名不同,拿正式包只会装成另一个应用或安装失败。
  * <p>
  * 取列表而非 {@code releases/latest}:跨版本升级时可以把中间各版本的发版说明一并汇总给用户;
  * 正文中的开发者内容按 {@link ReleaseNotes} 的围栏约定剔除,不进弹窗。
@@ -36,6 +42,19 @@ import okhttp3.Request;
 public class GithubReleaseUpdater implements Updater {
 
     private static final String GITHUB_API = "https://api.github.com/repos/%s/%s/releases?per_page=%d";
+
+    /** 单个 tag 的发布(调试版通道用):tag 固定为 {@link #DEV_RELEASE_TAG} */
+    private static final String GITHUB_TAG_RELEASE_API = "https://api.github.com/repos/%s/%s/releases/tags/%s";
+
+    /**
+     * 调试版(包名 {@code .debug})专用的预发布通道:CI 的 dev 分支每次构建都会把 debug 包挂到
+     * tag {@code dev} 的 prerelease 上(见 .github/workflows/build-apk.yml)。正式版不读它。
+     */
+    private static final String DEV_RELEASE_TAG = "dev";
+
+    /** dev 包文件名里的版本:{@code MBox_v3.8.0-dev_debug.apk} → {@code 3.8.0-dev} */
+    private static final Pattern DEV_APK_VERSION =
+            Pattern.compile("_v([0-9][0-9A-Za-z.\\-]*?)_debug\\.apk$", Pattern.CASE_INSENSITIVE);
 
     /** 一次拉取的发布条数(覆盖很久的历史已足够,也避开分页往返) */
     private static final int RELEASE_PAGE_SIZE = 30;
@@ -58,8 +77,14 @@ public class GithubReleaseUpdater implements Updater {
     public void checkUpdate(final Context context, final Callback cb) {
         if (cb == null) return;
         cb.onCheckStart();
-        final String api = String.format(GITHUB_API, UpdaterConfig.getGithubOwner(),
-                UpdaterConfig.getGithubRepo(), RELEASE_PAGE_SIZE);
+        // 调试版(.debug 包名)走 dev 预发布通道,只取 dev 分支的 debug 包;
+        // 正式版走发布列表,只看正式 release(draft/prerelease 跳过)。
+        final boolean devChannel = isDevChannel();
+        final String api = devChannel
+                ? String.format(GITHUB_TAG_RELEASE_API, UpdaterConfig.getGithubOwner(),
+                        UpdaterConfig.getGithubRepo(), DEV_RELEASE_TAG)
+                : String.format(GITHUB_API, UpdaterConfig.getGithubOwner(),
+                        UpdaterConfig.getGithubRepo(), RELEASE_PAGE_SIZE);
         HeavyTaskUtil.getBigTaskExecutorService().execute(() -> {
             UpdateInfo info = null;
             String err = null;
@@ -76,9 +101,14 @@ public class GithubReleaseUpdater implements Updater {
                             .build());
                     resp = client.newCall(req).execute();
                     if (!resp.isSuccessful() || resp.body() == null) {
-                        err = "检查更新失败: HTTP " + resp.code();
+                        // dev 预发布还没建(仓库还没推过 dev 构建)时是 404,对调试版等于"暂时没有更新",
+                        // 不该弹"检查更新失败"。
+                        if (!(devChannel && resp.code() == 404)) {
+                            err = "检查更新失败: HTTP " + resp.code();
+                        }
                     } else {
-                        info = parseReleases(resp.body().string(), current);
+                        String json = resp.body().string();
+                        info = devChannel ? parseDevRelease(json, current) : parseReleases(json, current);
                     }
                 } finally {
                     if (resp != null) resp.close();
@@ -154,6 +184,35 @@ public class GithubReleaseUpdater implements Updater {
     }
 
     /**
+     * 调试版(.debug 包名)的更新:只认 tag {@value #DEV_RELEASE_TAG} 的预发布 Release,附件只取 debug 包。
+     * <p>
+     * 为什么单独一条通道:调试包与正式包的包名、签名都不同,调试版若拿正式包会装成另一个应用甚至直接失败。
+     * 版本号从附件名解析(如 {@code MBox_v3.8.0-dev_debug.apk} → {@code 3.8.0-dev})——
+     * dev Release 的 tag 固定为 {@code dev} 不带版本,资产名是唯一稳定的版本来源。
+     */
+    private UpdateInfo parseDevRelease(String json, String current) throws Exception {
+        JSONObject r = new JSONObject(json);
+        if (r.optBoolean("draft", false)) return null;
+        Asset apk = pickDevApk(r.optJSONArray("assets"));
+        if (apk == null) return null;
+        String version = versionFromDevApkName(apk.name);
+        if (version.isEmpty()) return null;
+        // 与正式通道同一口径:只有严格更新的版本才提示,避免同版本重复弹窗
+        if (current != null && !current.isEmpty() && !isNewerVersion(version, current)) return null;
+
+        // dev 包只挂在 GitHub 预发布上(不写 Gitee 镜像),候选只有加速代理与直连
+        List<String> candidates = buildDownloadCandidates(null, String.format(
+                "https://github.com/%s/%s/releases/download/%s/%s",
+                UpdaterConfig.getGithubOwner(), UpdaterConfig.getGithubRepo(), DEV_RELEASE_TAG, apk.name));
+        if (candidates.isEmpty()) return null;
+        String body = r.optString("body", "");
+        List<ReleaseNotes.Note> notes = new ArrayList<>();
+        notes.add(new ReleaseNotes.Note(version, body));
+        return new UpdateInfo(version, DEV_RELEASE_TAG, -1, candidates, apk.name, apk.size,
+                ReleaseNotes.aggregate(notes, false), parseBlockReason(body));
+    }
+
+    /**
      * 解析发版正文里的「阻断更新」字段,约定如下(HTML 注释形式,与 {@link ReleaseNotes} 的
      * dev 围栏一致,网页端渲染时自动隐藏,不影响用户阅读):
      * <pre>
@@ -164,9 +223,9 @@ public class GithubReleaseUpdater implements Updater {
      */
     private static String parseBlockReason(String body) {
         if (body == null) return null;
-        java.util.regex.Matcher m = java.util.regex.Pattern
+        Matcher m = Pattern
                 .compile("<!--\\s*update-block\\s*(?::\\s*([^\\n]*?))?\\s*-->",
-                        java.util.regex.Pattern.CASE_INSENSITIVE)
+                        Pattern.CASE_INSENSITIVE)
                 .matcher(body);
         if (!m.find()) return null;
         String reason = m.group(1);
@@ -189,6 +248,31 @@ public class GithubReleaseUpdater implements Updater {
             if (fallback == null) fallback = apk;
         }
         return fallback;
+    }
+
+    /** 调试版通道只取 debug 资产:调试包不许被正式包顶替(包名不同,装上是另一个应用) */
+    private static Asset pickDevApk(JSONArray assets) {
+        if (assets == null) return null;
+        for (int i = 0; i < assets.length(); i++) {
+            JSONObject a = assets.optJSONObject(i);
+            if (a == null) continue;
+            String n = a.optString("name", "");
+            if (isApkAsset(n) && isDebugAsset(n)) return new Asset(n, a.optLong("size", -1));
+        }
+        return null;
+    }
+
+    /** 当前安装的是调试版(包名 {base}.debug)时,更新只走 dev 预发布通道 */
+    private static boolean isDevChannel() {
+        String pkg = AppUtils.getAppPackageName();
+        return pkg != null && pkg.endsWith(".debug");
+    }
+
+    /** 从 dev 包文件名取版本: {@code MBox_v3.8.0-dev_debug.apk} → {@code 3.8.0-dev};取不到返回空串 */
+    private static String versionFromDevApkName(String name) {
+        if (name == null) return "";
+        Matcher m = DEV_APK_VERSION.matcher(name);
+        return m.find() ? m.group(1).trim() : "";
     }
 
     /** 一条 release 里与更新有关的字段 */

@@ -76,12 +76,14 @@ jobs:
 
       # 正式签名经 GitHub Secrets 注入(mbox-release.jks 的 base64 内容 + 口令,
       # 对应 build.gradle 的环境变量读取:KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD)。
-      # 只有正式通道(release)需要:dev 通道产 debug 包,用 CI 自动生成的 debug 签名,不碰正式密钥。
+      # 两条通道都注入:dev 通道虽然产 debug 变体,也用同一把正式密钥签名 ——
+      #   debug 包的包名带 .debug 后缀,与正式包互不覆盖,签名同源换来的是「CI 的 dev 包、本机 AS 装的 debug 包、
+      #   后续 dev 包」三者签名一致,可以直接覆盖升级,不必卸载重装。
+      # 密钥缺失时退回 debug keystore(dev 通道缓存了这份密钥,签名仍然稳定)。
       # 非 tag 的正式构建缺密钥时退回 debug 签名供 CI 自测；版本 tag 缺任一密钥则中止发布。
       # 仓库内不存放任何正式签名文件(见 .gitignore:*.jks / keystore.properties)。
       - name: Configure release signing (Secrets)
         id: signing
-        if: steps.channel.outputs.variant == 'release'
         env:
           KEYSTORE_B64: ${{ secrets.KEYSTORE_BASE64 }}
           RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
@@ -136,6 +138,61 @@ jobs:
           name: ${{ steps.channel.outputs.artifact }}
           path: ${{ steps.channel.outputs.apk_dir }}/*.apk
           if-no-files-found: error
+
+      # dev 通道把 debug 包挂到一个固定的预发布 Release(tag `dev`,prerelease=true):
+      # App 的调试版(包名 .debug)检查更新时只认这个 tag,不会拿到正式包(那是另一个包名,装不上)。
+      # 同一个 Release 只保留最新一份 APK 附件,避免每次推送都堆一个新文件。
+      # 预发布 Release 是 App 端唯一的 dev 包下载入口,所以这一步失败要显红(不像 Gitee 镜像可告警跳过)。
+      - name: Publish dev prerelease (debug APK)
+        if: steps.channel.outputs.variant == 'debug' && !startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$REPO"
+          TAG=dev
+          AUTH=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          NAME=$(basename "$APK")
+          VERSION=$(printf '%s' "$NAME" | sed -n 's/.*_v\(.*\)_debug\.apk$/\1/p')
+          BODY=$(printf 'MBox 预发布版 %s\n\ndev 分支推送自动构建的调试包（%s）。仅供内部测试，不代表正式发布。' \
+                  "$VERSION" "$(git rev-parse --short HEAD)")
+
+          RID=$(curl -sS "${AUTH[@]}" "$API/releases/tags/$TAG" | jq -r '.id // empty')
+          if [ -z "$RID" ]; then
+            RID=$(jq -n --arg tag "$TAG" --arg name "MBox dev 预发布" --arg body "$BODY" \
+                    '{tag_name:$tag,target_commitish:"dev",name:$name,body:$body,prerelease:true,draft:false}' \
+                  | curl -sS -X POST "${AUTH[@]}" -H "Content-Type: application/json" --data-binary @- \
+                          "$API/releases" | jq -r '.id // empty')
+          else
+            jq -n --arg name "MBox dev 预发布" --arg body "$BODY" \
+                    '{name:$name,body:$body,prerelease:true,draft:false}' \
+              | curl -sS -X PATCH "${AUTH[@]}" -H "Content-Type: application/json" --data-binary @- \
+                      "$API/releases/$RID" > /dev/null
+          fi
+          if [ -z "$RID" ]; then
+            echo "::error title=dev 预发布未生成::无法创建或定位 tag ${TAG} 的 Release(确认 workflow 有 contents: write 权限)"
+            exit 1
+          fi
+
+          # 旧附件先删,只留本次的 debug 包
+          for AID in $(curl -sS "${AUTH[@]}" "$API/releases/$RID/assets?per_page=100" \
+                        | jq -r '.[] | select(.name | endswith(".apk")) | .id'); do
+            curl -sS -X DELETE "${AUTH[@]}" "$API/releases/assets/$AID" > /dev/null || true
+          done
+
+          URL=$(curl -sS -X POST "${AUTH[@]}" \
+                  -H "Content-Type: application/vnd.android.package-archive" \
+                  --data-binary "@$APK" \
+                  "https://uploads.github.com/repos/$REPO/releases/$RID/assets?name=$(printf '%s' "$NAME" | jq -sRr @uri)" \
+                | jq -r '.browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            echo "::error title=dev 预发布未挂包::上传 ${NAME} 失败"
+            exit 1
+          fi
+          echo "dev 预发布已更新: $URL"
 
       # 打 tag(v* 触发)时生成 Release 正文并创建 GitHub Release,挂上正式签名 APK。
       # 正文规范(AGENTS §九:禁止照搬 commit):用户可读说明汇总在 doc/release/release-notes.md,

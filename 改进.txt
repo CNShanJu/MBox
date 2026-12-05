@@ -115,8 +115,9 @@ app/UI 不得新增 getCSP()、DownloadManager.get()、Hawk 裸读、具体爬�
    打 tag 基于最新 versionName；出正式包基于最新 tag 对应版本；用户有明确说明时以用户说明为准。
 
 5b. 分支与发包流程（dev 出预发布包，main 出正式包，合到 main 才发版）：日常只提交并推送 dev，不在 dev 打 tag；
-    dev 分支的 CI 产物是 debug 包 = 预发布版本（debug 签名、包名 .debug 后缀、版本名 X.Y.Z-dev，只出
-    Actions Artifact，不建 Release、不同步 Gitee）；main/master 分支的 CI 产物是 release 包 = 正式版本；
+    dev 分支的 CI 产物是 debug 包 = 预发布版本（包名 .debug 后缀、版本名 X.Y.Z-dev，与正式包同源签名可覆盖升级），
+    除 Actions Artifact 外还挂到 tag dev 的预发布 Release（滚动、只留最新一份 APK），调试版 App 的检查更新只认它；
+    main/master 分支的 CI 产物是 release 包 = 正式版本；
     确认 dev 没问题后，用合并提交（merge）合到 main，再在 main 最新提交上打 vX.Y.Z tag，由 CI 用 tag 正式发版
     （GitHub Release + Gitee 镜像附件）。
     流程固定为「dev 提交/推送 → 验证无问题 → merge 合 main → 在 main 打 tag → CI 发版」。

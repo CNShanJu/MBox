@@ -243,8 +243,8 @@ public final class UpdateManager {
                 if ((state == State.DOWNLOADING || state == State.PAUSED)
                         && f.equals(targetFile)) continue;
                 try {
-                    // Debug 与正式包可并存；清理时只认当前安装包的精确包名。
-                    int apkCode = readApkVersionCode(context, f.getAbsolutePath(), false);
+                    // Debug 与正式包可并存；只认当前安装包的精确包名（更新也不再跨包名）
+                    int apkCode = readApkVersionCode(context, f.getAbsolutePath());
                     if (apkCode > 0 && apkCode == installed) {
                         if (f.delete()) {
                             UpdatePartialSourceStore.clear(f);
@@ -752,7 +752,7 @@ public final class UpdateManager {
         if (info != null && info.apkSize <= 0
                 && UpdatePartialSourceStore.restore(file, info) != null
                 && UpdateArchivePolicy.isLikelyInterruptedApk(file)) return false;
-        int archiveVersion = readApkVersionCode(context, file.getAbsolutePath(), true);
+        int archiveVersion = readApkVersionCode(context, file.getAbsolutePath());
         synchronized (this) {
             if (workerStopped(workerEpoch)) return false;
             if (UpdateArchivePolicy.acceptsVersion(info == null ? -1 : info.versionCode,
@@ -769,9 +769,8 @@ public final class UpdateManager {
         }
     }
 
-    /** 读取 APK 包 versionCode;非 APK/损坏返回 -1 */
-    private static int readApkVersionCode(Context context, String path,
-                                          boolean allowReleaseFromDebug) {
+    /** 读取 APK 包 versionCode;非本应用(包名不一致)或损坏返回 -1 */
+    private static int readApkVersionCode(Context context, String path) {
         try {
             PackageManager pm = context.getPackageManager();
             android.content.pm.PackageInfo pi;
@@ -780,11 +779,9 @@ public final class UpdateManager {
             } else {
                 pi = pm.getPackageArchiveInfo(path, 0);
             }
-            boolean samePackage = pi != null && context.getPackageName().equals(pi.packageName);
-            boolean updatePackage = allowReleaseFromDebug && pi != null
+            boolean samePackage = pi != null
                     && UpdateArchivePolicy.acceptsPackageName(context.getPackageName(), pi.packageName);
-            return !samePackage && !updatePackage
-                    ? -1 : pi.versionCode;
+            return samePackage ? pi.versionCode : -1;
         } catch (Throwable t) {
             return -1;
         }
