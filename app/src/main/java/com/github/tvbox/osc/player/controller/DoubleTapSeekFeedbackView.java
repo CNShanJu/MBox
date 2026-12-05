@@ -23,7 +23,8 @@ import com.github.tvbox.osc.R;
 /** 只绘制双击反馈，不接管触摸；曲边遮罩与命中区使用同一轮廓。 */
 public final class DoubleTapSeekFeedbackView extends View {
     private static final long SHOW_MS = 1000L;
-    private static final long PULSE_MS = 560L;
+    /** 涟漪时长:浮层改黑后白涟漪对比更强,略放长到 720ms 让扩散过程看得清 */
+    private static final long PULSE_MS = 720L;
     private final Path zonePath = new Path();
     private final RectF zoneOval = new RectF();
     private final Paint shadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -43,7 +44,8 @@ public final class DoubleTapSeekFeedbackView extends View {
         leftIcon = AppCompatResources.getDrawable(context, R.drawable.ic_seek_left);
         rightIcon = AppCompatResources.getDrawable(context, R.drawable.ic_seek_right);
         shadePaint.setColor(ContextCompat.getColor(context, R.color.player_overlay_bg));
-        pulsePaint.setColor(Color.BLACK);
+        // 涟漪落在黑色浮层上,必须用白色才看得见(2026-12 浮层由 15% 白改黑时同步调整)
+        pulsePaint.setColor(Color.WHITE);
         textPaint.setColor(Color.WHITE);
         textPaint.setTextAlign(Paint.Align.LEFT);
         textPaint.setTypeface(Typeface.create("sans-serif-medium", Typeface.NORMAL));
@@ -122,7 +124,7 @@ public final class DoubleTapSeekFeedbackView extends View {
         float farthestY = Math.max(touchY, getHeight() - touchY);
         float startRadius = dp(24f);
         float endRadius = (float) Math.hypot(farthestX, farthestY) + dp(8f);
-        pulsePaint.setAlpha(Math.round(40f * (1f - eased)));
+        pulsePaint.setAlpha(Math.round(110f * (1f - eased)));
         canvas.drawCircle(touchX, touchY,
                 startRadius + (endRadius - startRadius) * eased, pulsePaint);
     }

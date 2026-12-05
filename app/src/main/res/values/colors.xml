@@ -36,8 +36,11 @@
     <color name="gray_darker">@color/text_sub</color>
     <!--    深灰点击透明度-->
     <color name="gray_darker_press_alpha">#3C808080</color>
-    <!-- 视频画面上的进度、暂停与直播提示浮层固定为 15% 白色半透明底。 -->
-    <color name="player_overlay_bg">#26FFFFFF</color>
+    <!-- 视频画面上的所有浮层(双击快进快退/进度提示/暂停播放/音量亮度/直播提示)统一为黑色底,
+         压暗画面以保证白字在任何画面上都清楚(2026-12 由 15% 白改黑)。 -->
+    <color name="player_overlay_bg">#B3000000</color>
+    <!-- 手势浮层进度条轨道:白 20%,与纯白进度形成对比 -->
+    <color name="player_hud_track">#33FFFFFF</color>
     <!-- 后台播放通知的控制图标 PNG 主色为 #2C2C2C，进度条与图标保持一致。 -->
     <color name="notification_control_color">#2C2C2C</color>
 

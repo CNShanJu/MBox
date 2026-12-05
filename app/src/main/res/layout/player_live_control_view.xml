@@ -49,21 +49,14 @@
 
     </FrameLayout>
 
-    <TextView
-        android:id="@+id/tv_slide_progress_text"
-        android:layout_width="@dimen/dp_200"
-        android:layout_height="@dimen/dp_100"
+    <!-- 亮度+音量调整:自绘浮层(图标+百分比+细进度条),与点播控制条一致 -->
+    <com.github.tvbox.osc.player.controller.GestureSlideHudView
+        android:id="@+id/gesture_slide_hud"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
         android:layout_gravity="center"
-        android:background="@drawable/shape_user_focus"
-        android:focusable="false"
-        android:focusableInTouchMode="false"
-        android:gravity="center"
-        android:tag="vod_control_slide_info"
-        android:textAlignment="gravity"
-        android:textSize="20dp"
-        android:visibility="gone"
-        tools:text="100"
-        android:textColor="@color/white"/>
+        android:tag="vod_control_slide_hud"
+        android:visibility="gone" />
 
     <com.airbnb.lottie.LottieAnimationView
         android:id="@+id/play_loading"
