@@ -146,15 +146,22 @@ export JAVA_HOME=/path/to/jdk17
 
 ### GitHub Actions 打包
 
-仓库内置 [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml)：
+仓库内置 [.github/workflows/build-apk.yml](.github/workflows/build-apk.yml)，**分支即通道**：
 
-1. 推送代码到 GitHub（`main` / `master` 或 `v*` 标签自动触发；也可 Actions → Build APK → Run workflow 手动触发）
-2. 构建完成后在本次运行的 **Artifacts** 区下载 APK
+| 触发 | 产物 | 说明 |
+| --- | --- | --- |
+| push `dev` | **debug 包**（预发布版本） | 版本名带 `-dev`、包名 `.debug` 后缀，与正式包可共存；上传 Artifacts，并挂到 tag `dev` 的预发布 Release（调试版 App 的更新从这里取） |
+| push `main` / `master` | **release 包**（正式版本） | 正式签名，上传 Artifacts |
+| push `v*` tag | **正式发布** | release 包 + GitHub Release + Gitee 镜像附件 |
+
+手动触发（Actions → Build APK → Run workflow）按所选分支走对应通道。构建完成后在本次运行的 **Artifacts** 区下载 APK：dev 分支为 `MBox-dev-apk`，main 分支为 `MBox-release-apk`。PR 的单测/模块门禁校验由 [.github/workflows/verify.yml](.github/workflows/verify.yml) 负责。
 
 签名与包名说明：
 
-- **包名**为专属 `com.github.tvbox.osc.mbox`，可与设备上其他开源 TVBox 应用**共存安装**。
-- **正式签名**为项目专属 `mbox-release.jks`（不入库）；本地读取 `app/keystore.properties`，CI 经 GitHub Secrets 注入。非 tag 构建缺密钥退回 debug 签名；`v*` 正式 tag 缺密钥中止发布。
+- **包名**为专属 `com.github.tvbox.osc.mbox`（debug 包为 `.mbox.debug`），可与设备上其他开源 TVBox 应用**共存安装**。
+- **正式签名**为项目专属 `mbox-release.jks`（不入库）；本地读取 `app/keystore.properties`，CI 经 GitHub Secrets 注入。dev 通道的 debug 包不使用正式密钥；`main` 构建缺密钥退回 debug 签名，`v*` 正式 tag 缺密钥中止发布。
+- **dev 包的签名**与正式包同源（CI 在 dev 通道同样注入正式密钥），所以 CI 的 dev 包、本机 AS 装的 debug 包、后续 dev 包之间可以直接覆盖升级；密钥缺失时才退回 CI 的 debug 密钥（工作流缓存该密钥，缓存过期后首个包需卸载重装一次）。
+- **调试版的检查更新**只认 tag `dev` 的预发布（只取 debug 包），不会拿到正式包；正式版则只看正式 Release。
 - ⚠️ 换包名 + 换签名后新包是「全新应用」，请妥善备份 `mbox-release.jks` 与口令。
 
 ## 文档导航

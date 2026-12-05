@@ -9,14 +9,16 @@ import java.util.zip.ZipFile;
 final class UpdateArchivePolicy {
     private UpdateArchivePolicy() { }
 
-    /** Debug installs use a .debug suffix, while release assets keep the base application ID. */
+    /**
+     * 已装包名与待装 APK 包名必须完全一致才能覆盖安装。
+     * <p>
+     * 调试版(包名 {@code .debug} 后缀)与正式版是两个独立应用:调试版的更新只走 dev 预发布通道的
+     * debug 包(同名可直接覆盖),不再接受正式包 —— 以前的"debug 可装正式包"会让更新变成装上一个
+     * 新的正式版应用,调试版本体反而没升。
+     */
     static boolean acceptsPackageName(String installedPackage, String archivePackage) {
         if (installedPackage == null || archivePackage == null || archivePackage.isEmpty()) return false;
-        if (installedPackage.equals(archivePackage)) return true;
-        String debugSuffix = ".debug";
-        return installedPackage.endsWith(debugSuffix)
-                && installedPackage.substring(0, installedPackage.length() - debugSuffix.length())
-                        .equals(archivePackage);
+        return installedPackage.equals(archivePackage);
     }
 
     static boolean acceptsVersion(int expectedVersion, int archiveVersion) {
