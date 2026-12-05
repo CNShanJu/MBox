@@ -111,7 +111,16 @@ jobs:
       - name: Verify (unit tests + module/red-line gate)
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest checkModuleDependencies --no-daemon --console=plain
+          set +e
+          ./gradlew :app:testDebugUnitTest checkModuleDependencies --no-daemon --console=plain 2>&1 | tee verify.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" != "0" ]; then
+            # 失败原因写成注解(run 页面直接可见),省掉"要登录才能看日志"的排查门槛
+            REASON=$(grep -E "^e: |FAILED|error:|Caused by|> Task .* FAILED" verify.log | head -8 | tr '\n' ' | ' | cut -c1-1200)
+            echo "::error title=Verify 失败::${REASON:-见步骤日志}"
+            tail -40 verify.log
+            exit "$RC"
+          fi
 
       # dev 通道:预发布 debug 包(debug 签名、独立包名 .debug、版本名 -dev),
       # 与正式包可共存安装,供测试验证 main 合入前的改动。
