@@ -391,6 +391,98 @@ class M3u8PurifierTest {
     }
 
     @Test
+    fun domainRuleMatchesHostAndItsSubdomains() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,", "keep.ts",
+            "#EXTINF:4,", "https://ad.example.com/x/a.ts",
+            "#EXTINF:4,", "https://sub.ad.example.com/y/b.ts",
+            "#EXTINF:4,", "https://notad.example.com/z/c.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("domain:ad.example.com"))!!
+        assertTrue(out.contains("keep.ts"))
+        assertTrue(!out.contains("/x/a.ts"))
+        assertTrue(!out.contains("/y/b.ts"))
+        // 同后缀但不是子域名(notad.example.com)不能误伤
+        assertTrue(out.contains("https://notad.example.com/z/c.ts"))
+        assertEquals(2, out.split("\n").count { it.startsWith("#EXTINF:") })
+    }
+
+    @Test
+    fun domainRuleIgnoresPathAndQueryButNotOtherHosts() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,", "https://cdn-a.example.com/ads/x.ts?t=1",
+            "#EXTINF:4,", "https://other-domain.com/ads/x.ts?t=1",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        // 规则写成带路径/参数的写法,归一化后只比 host
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("domain:https://cdn-a.example.com/ads/?sig=9"))!!
+        assertTrue(!out.contains("cdn-a.example.com"))
+        assertTrue(out.contains("other-domain.com"))
+    }
+
+    @Test
+    fun regexRuleMatchesOnlyThePath() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,", "keep.ts",
+            "#EXTINF:4,", "/ads/ad_1.ts",
+            "#EXTINF:4,", "/ads/ad_22.ts",
+            "#EXTINF:4,", "/ads/good.ts",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        // 按时长/序号命名的广告切片，关键词与 path 都表达不了
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("regex:/ads/ad_\\d+\\.ts$"))!!
+        assertTrue(out.contains("keep.ts"))
+        assertTrue(out.contains("/ads/good.ts"))
+        assertTrue(!out.contains("/ads/ad_1.ts"))
+        assertTrue(!out.contains("/ads/ad_22.ts"))
+
+        // 只跑 path：不动域名与 query，用 URL 前缀写的正则不会命中
+        assertNull(M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("regex:^https://")))
+    }
+
+    @Test
+    fun regexRuleIgnoresCaseAndBrokenPattern() {
+        val content = listOf(
+            "#EXTM3U",
+            "#EXTINF:4,", "keep.ts",
+            "#EXTINF:4,", "/ADS/AD_1.TS",
+            "#EXT-X-ENDLIST",
+        ).joinToString("\n")
+
+        val out = M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("regex:/ads/ad_1\\.ts$"))!!
+        assertTrue(!out.contains("AD_1.TS"))
+
+        // 语法错的正则被跳过，不影响其它规则，也不抛异常
+        assertNull(M3u8Purifier.removeCustomFragments(
+            playlistUrl, content, listOf("regex:[", "not-present")))
+    }
+
+    @Test
+    fun regexRuleRoundTrip() {
+        assertTrue(M3u8Purifier.isRegexRule("regex:/ads/ad_\\d"))
+        assertTrue(!M3u8Purifier.isRegexRule("/ads/ad_\\d"))
+        assertEquals(M3u8Purifier.RULE_REGEX, M3u8Purifier.ruleMode("regex:/ads/ad_\\d"))
+        assertEquals("/ads/ad_\\d", M3u8Purifier.ruleValue("  regex:/ads/ad_\\d  "))
+        // 关键词档里手写的 regex: 要保留前缀，不能退化成普通关键词
+        assertEquals("regex:/ads/ad_\\d", M3u8Purifier.buildRule("regex:/ads/ad_\\d", M3u8Purifier.RULE_KEYWORD))
+        assertEquals("regex:/ads/ad_\\d", M3u8Purifier.buildRule("/ads/ad_\\d", M3u8Purifier.RULE_REGEX))
+        assertNotNull(M3u8Purifier.compileRegexRule("regex:/ads/ad_\\d"))
+        assertNull(M3u8Purifier.compileRegexRule("regex:["))
+    }
+
+    @Test
     fun ruleHelpersRoundTrip() {
         assertTrue(M3u8Purifier.isPathRule("path:/ads/x.ts"))
         assertTrue(M3u8Purifier.isPathRule("PATH:/ads/x.ts"))
@@ -408,7 +500,20 @@ class M3u8PurifierTest {
         assertEquals("extinf:广告", M3u8Purifier.buildRule("广告", M3u8Purifier.RULE_EXTINF))
         assertEquals("extinf:广告", M3u8Purifier.buildRule("extinf:广告", M3u8Purifier.RULE_EXTINF))
         assertEquals(M3u8Purifier.RULE_EXTINF, M3u8Purifier.ruleMode("EXTINF:广告"))
+        assertTrue(M3u8Purifier.isDomainRule("domain:ads.com"))
+        assertTrue(M3u8Purifier.isDomainRule("DOMAIN:ads.com"))
+        assertTrue(!M3u8Purifier.isDomainRule("ads.com"))
+        assertEquals("ads.com", M3u8Purifier.ruleValue("  domain:ads.com  "))
+        assertEquals("domain:ads.com", M3u8Purifier.buildRule("domain:ads.com", M3u8Purifier.RULE_DOMAIN))
+        assertEquals(M3u8Purifier.RULE_DOMAIN, M3u8Purifier.ruleMode("domain:ads.com"))
+        assertEquals(M3u8Purifier.RULE_KEYWORD, M3u8Purifier.ruleMode("ads.com"))
         assertEquals(M3u8Purifier.RULE_KEYWORD, M3u8Purifier.ruleMode("ad_"))
+        // 展示分类：无前缀但形如域名的标「域名」（匹配行为仍是地址子串）
+        assertTrue(M3u8Purifier.looksLikeDomain("fqm3u8.cc"))
+        assertTrue(M3u8Purifier.looksLikeDomain("p3-cargo.ecombdimg.com"))
+        assertTrue(!M3u8Purifier.looksLikeDomain("eklz2yh9"))
+        assertTrue(!M3u8Purifier.looksLikeDomain("/ads/"))
+        assertTrue(!M3u8Purifier.looksLikeDomain("path:/ads/x.ts"))
     }
 
     @Test

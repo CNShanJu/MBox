@@ -141,21 +141,30 @@ public class ExoMediaPlayer extends AbstractPlayer implements Player.Listener {
         mMediaPlayer.addAnalyticsListener(playbackProbe);
     }
 
+    /** 起播阈值：Media3 默认要攒够 2.5 秒内容才开播，起播自然比别的壳子慢半拍。 */
+    private static final int START_BUFFER_MS = 1_200;
+    /** 卡顿后恢复阈值：默认 5 秒太长，放到 2.4 秒（高于起播阈值，避免恢复时反复起停）。 */
+    private static final int REBUFFER_MS = 2_400;
+
     /**
-     * 播放缓存开关开启时放大当前播放的读-ahead 缓冲(min/max buffer),弱网下减少反复 rebuffer;
-     * 起播阈值保持 Media3 默认,避免为了多缓冲而拖慢首帧。关闭时回落到 DefaultLoadControl 默认值。
-     * 注意:这里的放大是"当前播放"的固定加档;"预载时长"只服务于下一集预载,不参与当前缓冲。
+     * 播放缓存开关开启时放大当前播放的读-ahead 缓冲(min/max buffer),弱网下减少反复 rebuffer。
+     * 起播/恢复阈值统一收紧到 {@link #START_BUFFER_MS} / {@link #REBUFFER_MS}:
+     * 这两个值才是"首帧要等多久"的决定项,与读-ahead 缓冲量无关;默认的 2.5s/5s 会让慢源多等好几秒。
      */
     private static LoadControl buildLoadControl() {
         if (!PlayConfig.isPlayCacheEnabled()) {
-            return new DefaultLoadControl();
+            return new DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(
+                            DefaultLoadControl.DEFAULT_MIN_BUFFER_MS,
+                            DefaultLoadControl.DEFAULT_MAX_BUFFER_MS,
+                            START_BUFFER_MS,
+                            REBUFFER_MS)
+                    .build();
         }
         int minMs = Math.max(DefaultLoadControl.DEFAULT_MIN_BUFFER_MS, 60_000);
         int maxMs = Math.max(minMs, 120_000);
         return new DefaultLoadControl.Builder()
-                .setBufferDurationsMs(minMs, maxMs,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_MS,
-                        DefaultLoadControl.DEFAULT_BUFFER_FOR_PLAYBACK_AFTER_REBUFFER_MS)
+                .setBufferDurationsMs(minMs, maxMs, START_BUFFER_MS, REBUFFER_MS)
                 .build();
     }
 

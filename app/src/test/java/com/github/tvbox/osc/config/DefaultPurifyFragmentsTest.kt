@@ -52,11 +52,25 @@ class DefaultPurifyFragmentsTest {
     }
 
     @Test
+    fun seedV4CoversCommunityAdResourceIds() {
+        // 2026-12 社区清洗脚本公开的 8 位广告资源 ID（大小写混合的随机串，正片零重叠）
+        val list = allRules()
+        assertTrue(list.contains("nwffgf8u"))
+        assertTrue(list.contains("cebb1nje"))
+        assertTrue(list.contains("jkyp1s2d"))
+        // 泛路径与码率目录刻意不收，避免误伤正片
+        assertTrue(!list.contains("/stream/"))
+        assertTrue(!list.contains("/mov/ad/"))
+        assertTrue(!list.contains("10105kb"))
+    }
+
+    @Test
     fun rulesAreDeclaredInVersionedSections() {
         val sections = sections()
         assertTrue(sections.containsKey(1))
         assertTrue(sections.containsKey(2))
         assertTrue(sections.containsKey(3))
+        assertTrue(sections.containsKey(4))
         // 所有有效规则都必须来自某个 [seed-vN] 节；节外条目会被解析器忽略
         val text = File(ASSET_PATH).readText()
         val outsideLines = text.split('\n')

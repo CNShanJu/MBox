@@ -350,6 +350,14 @@ public final class PlayConfig {
                 outcome.getOverflow(), outcome.getMerged().size());
     }
 
+    /**
+     * 把出厂内置规则整份并回列表（已有的跳过）。内置规则只在首次/升级时自动并入一次，
+     * 用户删光后不会因覆盖安装而回来，管理页空态用这个入口找回。
+     */
+    public static PurifyMergeResult restoreVideoPurifyDefaultFragments() {
+        return mergeVideoPurifyCustomFragments(PurifyConfig.defaultFragments());
+    }
+
     public static void setVideoSpeed(float v) {
         if (Float.compare(getVideoSpeed(), v) == 0 && PrefsDataStore.contains(KEY_VIDEO_SPEED)) return;
         PrefsDataStore.put(KEY_VIDEO_SPEED, v);

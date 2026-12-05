@@ -5,14 +5,16 @@ import java.util.LinkedHashSet
 /**
  * 广告过滤的共享配置(播放与下载共用)。
  *
- * <p>自定义过滤规则有三种，命中任一分片都会把它从 HLS 清单剔除：
+ * <p>自定义过滤规则有三种匹配方式，命中任一分片都会把它从 HLS 清单剔除：
  * <ul>
- *   <li>关键词(无前缀)：分片 URL 的子串匹配；</li>
- *   <li>精准片段地址({@code path:} 前缀)：只按 URL 的 path 匹配，忽略域名与 query 参数，
- *       同一个片段换域名/换签名都命中。前缀常量见 M3u8Purifier.PATH_RULE_PREFIX；</li>
- *   <li>EXTINF 标题({@code extinf:} 前缀)：按分片自己的 {@code #EXTINF:...} 行匹配，
- *       适用于广告标记只写在标题里的源。前缀常量见 M3u8Purifier.EXTINF_RULE_PREFIX。</li>
+ *   <li>关键词(无前缀)：分片 URL 的子串匹配；以 {@code regex:} 开头则按正则匹配分片路径
+ *       （界面同属「关键词」一档），用于 {@code \d{2}s\.ts$} 这类按时长命名的广告切片；</li>
+ *   <li>域名({@code domain:} 前缀)：只按 URL 的 host 匹配，含子域名，忽略路径与 query；</li>
+ *   <li>分片({@code path:} 前缀)：只按 URL 的 path 匹配，忽略域名与 query 参数，
+ *       同一个片段换域名/换签名都命中。前缀常量见 M3u8Purifier.PATH_RULE_PREFIX。</li>
  * </ul>
+ * 存量 {@code extinf:}（分片标题）规则继续按分片自己的 {@code #EXTINF:...} 行匹配，
+ * 但界面已并入「分片」一档，不再单独提供。前缀常量见 M3u8Purifier.EXTINF_RULE_PREFIX。
  * 内置出厂规则统一维护在 `assets/purify/defaults.txt`，格式与「导入纯文本」一致
  * (每行一条，`//` 开头为注释)，`[seed-vN]` 标记该节规则的出厂版本；升级时只把更高版本
  * 的节补进用户列表，用户手动删掉的旧条目不会复活。这里只负责「归一化 + 持久化」，

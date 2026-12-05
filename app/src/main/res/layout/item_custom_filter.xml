@@ -1,5 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自定义过滤片段的一行:点击整行编辑,右侧有独立的编辑/删除按钮;删除走危险确认。 -->
+<!-- 自定义过滤片段的一行。
+     普通态:类型标签 + 规则原文 + 编辑/删除;点击整行也是编辑,长按出菜单(编辑 / 多选)。
+     多选态:类型标签的位置换成勾选框,编辑/删除收起,点整行 = 勾选。删除走危险确认。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/item"
@@ -15,6 +17,18 @@
     android:paddingVertical="8dp"
     android:foreground="?android:selectableItemBackground">
 
+    <!-- 多选态的勾选框(与类型标签同一位置;不自己接焦点,由整行处理点击) -->
+    <CheckBox
+        android:id="@+id/cb"
+        android:layout_width="33dp"
+        android:layout_height="40dp"
+        android:button="@drawable/button_checkbox_square"
+        android:clickable="false"
+        android:focusable="false"
+        android:gravity="center"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
     <TextView
         android:id="@+id/tv_type"
         android:layout_width="wrap_content"
@@ -25,7 +39,7 @@
         android:paddingVertical="2dp"
         android:textColor="@color/text_highlight"
         android:textSize="11sp"
-        tools:text="精准" />
+        tools:text="分片" />
 
     <TextView
         android:id="@+id/tv_fragment"

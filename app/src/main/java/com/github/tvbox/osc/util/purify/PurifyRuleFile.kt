@@ -16,7 +16,7 @@ import java.util.Locale
  * 自定义过滤规则的单文件格式（导入 / 导出 / 局域网 purify.json 共用）。
  *
  * <p>格式固定为 `{schema, category, createdAt, app, count, items}`，`items` 里是**存储值**
- * （含 `path:` / `extinf:` 前缀），与 prefs 中的形态完全一致；导入同时兼容裸数组与纯文本
+ * （含 `domain:` / `path:` 前缀，存量 `extinf:`），与 prefs 中的形态完全一致；导入同时兼容裸数组与纯文本
  * （每行一条，`//` 开头为注释，不能拿 `#` 当注释 —— 规则本身可能是 `#EXTINF:...`）。
  *
  * <p>本类只做格式转换与格式级校验，不读写配置：合并落盘由

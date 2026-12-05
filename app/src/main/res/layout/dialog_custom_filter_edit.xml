@@ -1,67 +1,88 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 新增/编辑过滤片段:标题(右侧「导入」入口,仅新增时显示) + 匹配方式(三个等宽选择键) + 输入框 + 取消/保存。
+     组件自解释,不常驻说明文本:方式名即含义,示例放输入框占位;
+     三个选择键等分整行宽度,窄屏/大字体下不再挤压截断。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingHorizontal="30dp"
+    android:paddingHorizontal="20dp"
     android:paddingVertical="20dp">
 
+    <RelativeLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <TextView
+            android:id="@+id/tv_title"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentStart="true"
+            android:layout_centerVertical="true"
+            android:text="新增过滤片段"
+            android:textColor="@color/text_foreground"
+            android:textSize="16sp" />
+
+        <!-- 从文件导入:与订阅弹窗标题行的「本地」入口同形,编辑已有规则时不显示 -->
+        <com.github.tvbox.osc.ui.kit.SizedIconTextView
+            android:id="@+id/tv_import"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_alignParentEnd="true"
+            android:layout_centerVertical="true"
+            android:contentDescription="从文件导入规则"
+            android:drawableStart="@drawable/ic_import_file_16"
+            android:drawablePadding="4dp"
+            android:gravity="center"
+            android:paddingVertical="4dp"
+            android:paddingStart="8dp"
+            android:text="导入"
+            android:textColor="@color/text_foreground"
+            android:textSize="13sp"
+            android:visibility="gone"
+            app:drawableIconSize="16dp"
+            app:drawableTint="@color/text_foreground"
+            tools:visibility="visible" />
+    </RelativeLayout>
+
+    <!-- 匹配方式:关键词(地址里包含即可) / 域名(只比域名) / 分片(只比分片路径) -->
     <TextView
-        android:id="@+id/tv_title"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:text="新增过滤片段"
-        android:textColor="@color/text_foreground"
-        android:textSize="16sp" />
+        android:layout_marginTop="14dp"
+        android:text="匹配方式"
+        android:textColor="@color/text_sub_foreground"
+        android:textSize="12sp" />
 
-    <!-- 匹配模式:关键词(URL 子串) / 精准片段地址(只按 path) / EXTINF(按分片标题行) -->
-    <RadioGroup
-        android:id="@+id/rg_mode"
+    <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginTop="10dp"
+        android:layout_marginTop="6dp"
         android:orientation="horizontal">
 
-        <RadioButton
-            android:id="@+id/rb_keyword"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:checked="true"
-            android:text="关键词"
-            android:textColor="@color/text_foreground"
-            android:textSize="14sp" />
+        <TextView
+            android:id="@+id/chip_keyword"
+            style="@style/PageBgChip"
+            android:layout_marginStart="0dp"
+            android:text="关键词" />
 
-        <RadioButton
-            android:id="@+id/rb_path"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:text="精准地址"
-            android:textColor="@color/text_foreground"
-            android:textSize="14sp" />
+        <TextView
+            android:id="@+id/chip_domain"
+            style="@style/PageBgChip"
+            android:text="域名" />
 
-        <RadioButton
-            android:id="@+id/rb_extinf"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="16dp"
-            android:text="EXTINF"
-            android:textColor="@color/text_foreground"
-            android:textSize="14sp" />
-    </RadioGroup>
+        <TextView
+            android:id="@+id/chip_path"
+            style="@style/PageBgChip"
+            android:layout_marginEnd="0dp"
+            android:text="分片" />
+    </LinearLayout>
 
-    <TextView
-        android:id="@+id/tv_mode_hint"
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="4dp"
-        android:textColor="@color/text_sub_foreground"
-        android:textSize="12sp"
-        tools:text="关键词：匹配分片地址中的任意一段文字。" />
-
+    <!-- 标题=当前匹配方式(悬浮标签),占位=该方式的示例:空框聚焦时不会把同一句话显示两遍 -->
     <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/til_fragment"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="12dp"
@@ -75,7 +96,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:background="@null"
-            android:hint="按所选模式填写，例如 /ads/ 或 广告"
+            android:hint="如 /ads/"
             android:imeOptions="actionDone"
             android:maxLength="128"
             android:singleLine="true"
@@ -83,14 +104,6 @@
             android:textColorHint="@color/text_main_half"
             android:textSize="14sp" />
     </com.google.android.material.textfield.TextInputLayout>
-
-    <TextView
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_marginTop="6dp"
-        android:text="留空或纯空白的规则不会被保存。EXTINF 模式匹配的是分片标题行，例如 #EXTINF:5,广告 中填「广告」即可。"
-        android:textColor="@color/text_sub_foreground"
-        android:textSize="12sp" />
 
     <LinearLayout
         android:layout_width="match_parent"
@@ -100,23 +113,23 @@
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_cancel"
+            style="@style/BtnSecondary"
             android:layout_width="0dp"
             android:layout_height="33dp"
-            android:layout_weight="1"
             android:layout_marginEnd="20dp"
+            android:layout_weight="1"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="取 消"
-            style="@style/BtnSecondary" />
+            android:text="取 消" />
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/btn_confirm"
+            style="@style/BtnPrimary"
             android:layout_width="0dp"
             android:layout_height="33dp"
             android:layout_weight="1"
             android:insetTop="0dp"
             android:insetBottom="0dp"
-            android:text="保 存"
-            style="@style/BtnPrimary" />
+            android:text="保 存" />
     </LinearLayout>
 </LinearLayout>

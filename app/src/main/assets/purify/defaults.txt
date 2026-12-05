@@ -1,6 +1,8 @@
 // MBox 内置广告过滤规则（出厂默认）
 // 每行一条；// 开头为注释。格式与「自定义过滤片段」页导入的纯文本一致，可直接导入。
-// 规则类型：关键词（分片 URL 子串）/ path:/xxx（只比路径，忽略域名与签名）/ extinf:xxx（EXTINF 标题）
+// 匹配方式三种：关键词（分片 URL 子串，无前缀）/ domain:xxx（只比域名，含子域名）/ path:/xxx（只比路径，忽略域名与签名）
+// 内置的域名类条目故意不带 domain: 前缀：域名本身就是 URL 的子串，关键词匹配等价，
+// 列表会按值的样子把它们标成「域名」；这样老用户已并入的同名规则不会变成两条。
 //
 // [seed-vN] 标记该节规则的出厂版本：升级时只把更高版本的节补进用户列表，
 // 用户手动删掉的旧条目不会复活。新增规则请开新节（如 [seed-v3]），不要改旧节。
@@ -35,3 +37,31 @@ p1ayer
 sponsor
 // 广告分片路径完整词；用全词避免 "advert" 这类短词误伤正片
 advertisement
+
+[seed-v4]
+// 2026-12 社区去广脚本（Shadowrocket「Clean-M3U8」模块的通用切片清洗脚本）公开的广告资源 ID。
+// 采集站把贴片广告放在固定资源目录下，形如 /<8 位资源ID>/1000kb/hls/...，与正片 ID 零重叠；
+// 都是大小写混合的随机串，正片路径出现同类串的概率极低（内置规则统一小写存放，匹配不区分大小写）。
+// 该脚本里还有广告专用码率目录（10105kb/10115kb/...）和泛路径（/stream/、/mov/AD/），
+// 前者正片偶尔会用、后者会误伤正片，故一律不收。
+nwffgf8u
+tulzesb7
+cebb1nje
+oataobvh
+0qgr2u2v
+uok3btd2
+9gww64mm
+domaugpr
+nlfrr6gh
+7lzh4puw
+v2c7mjhc
+ymo7zgr9
+bjf6z0ru
+jhkrxr6s
+gb1mnqdz
+30ejjftt
+w7fqtmbj
+jkyp1s2d
+zse0tpg8
+c7babclc
+8jlf67z19

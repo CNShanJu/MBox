@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 自定义过滤规则管理:命中即剔除对应 HLS 分片。规则可为 URL 关键词 / 精准地址路径 / #EXTINF 标题文字。
-     页面说明收进标题栏「说明」图标(与订阅管理同一套:说明 / 导入 / 导出),列表保留内边距 + clipToPadding=false。 -->
+<!-- 自定义过滤规则管理:命中即剔除对应 HLS 分片。匹配方式只有三种:关键词 / 域名 / 分片。
+     标题栏只有「说明 / 添加」:导入入口在新增弹窗里,导出走长按「多选」;页面说明收在标题栏「说明」图标。
+     列表保留内边距 + clipToPadding=false;空态用公共 view_empty(图标 + 文字),与订阅管理等页面一致。 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -15,24 +16,20 @@
         app:title="自定义过滤"
         app:titleBold="true">
 
-        <!-- 右侧动作区:说明 / 导入规则 / 导出规则(直接子 View 会被组件收进右容器并扩成标准触区) -->
+        <!-- 右侧动作区:说明 / 添加(直接子 View 会被组件收进右容器并扩成标准触区) -->
         <ImageView
             android:id="@+id/iv_use_tip"
             android:layout_width="wrap_content"
             android:layout_height="18dp"
+            android:contentDescription="说明"
             android:src="@drawable/ic_use_description_24" />
 
         <ImageView
-            android:id="@+id/iv_import_rule"
+            android:id="@+id/iv_add"
             android:layout_width="wrap_content"
-            android:layout_height="18dp"
-            android:src="@drawable/ic_import_json_16" />
-
-        <ImageView
-            android:id="@+id/iv_export_rule"
-            android:layout_width="wrap_content"
-            android:layout_height="16dp"
-            android:src="@drawable/ic_export_24" />
+            android:layout_height="20dp"
+            android:contentDescription="新增过滤片段"
+            android:src="@drawable/ic_add_24" />
     </com.github.tvbox.osc.ui.kit.AppTitleBar>
 
     <!-- 档位提示：不是「自定义过滤」时规则不生效；只占一行,直接给出切换入口 -->
@@ -83,29 +80,42 @@
             android:paddingStart="24dp"
             android:paddingTop="10dp"
             android:paddingEnd="24dp"
-            android:paddingBottom="16dp" />
+            android:paddingBottom="20dp" />
 
-        <TextView
-            android:id="@+id/tv_empty"
+        <!-- 空态:公共组件(图标 + 文字),与其他页面同款;下方给「恢复内置规则」——
+             内置规则只在首次/升级时并入一次,删光后靠它找回,不必清数据 -->
+        <LinearLayout
+            android:id="@+id/ll_empty"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_gravity="center"
+            android:layout_height="match_parent"
             android:gravity="center"
-            android:text="还没有过滤片段，点下方按钮新增"
-            android:textColor="@color/text_sub_foreground"
-            android:textSize="14sp"
-            tools:visibility="gone" />
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <include
+                android:id="@+id/empty"
+                layout="@layout/view_empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/btn_restore_defaults"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:focusable="true"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="8dp"
+                android:text="恢复内置规则"
+                android:textColor="@color/text_highlight"
+                android:textSize="14sp" />
+        </LinearLayout>
     </FrameLayout>
 
-    <com.google.android.material.button.MaterialButton
-        android:id="@+id/btn_add"
+    <!-- 长按「多选」后的操作栏(公共组件 SelectActionBar):全选 / 导出 / 删除 / 取消,动作键由页面现加 -->
+    <com.github.tvbox.osc.ui.kit.SelectActionBar
+        android:id="@+id/select_action_bar"
         android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:layout_marginHorizontal="28dp"
-        android:layout_marginTop="4dp"
-        android:layout_marginBottom="18dp"
-        android:insetTop="0dp"
-        android:insetBottom="0dp"
-        android:text="新增过滤片段"
-        style="@style/BtnPrimary" />
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        tools:visibility="visible" />
 </LinearLayout>

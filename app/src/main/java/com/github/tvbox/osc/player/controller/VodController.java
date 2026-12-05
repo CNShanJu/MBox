@@ -84,6 +84,11 @@ public class VodController extends BaseController implements PlaybackSettingsCon
                         if (!isLock){// 未上锁,随底部显示
                             toggleViewShowWithAlpha(mLockView, true);
                             toggleViewShowWithAlpha(mScreenRotateView, true);
+                            // 标记广告键与锁定键同列同节奏:仅「自定义过滤」档出现
+                            // 标记广告键与锁定键同列同节奏:仅「自定义过滤」档出现
+                            boolean markAdVisible = markAdEnabled();
+                            if (markAdVisible) updateMarkAdPosition();
+                            toggleViewShowWithAlpha(mMarkAdView, markAdVisible);
                             // 系统时间与锁定键同步:同一组、同一计时、同样淡入淡出
                             if (mFullWindows) {
                                 toggleViewShowWithAlpha(mPlayPauseTime, true);
@@ -95,10 +100,12 @@ public class VodController extends BaseController implements PlaybackSettingsCon
                     case 1003: { // 隐藏底部菜单
                         toggleViewShowWithAlpha(mBottomRoot, false);
                         toggleViewShowWithAlpha(mTopRoot1, false);
-                        toggleViewShowWithAlpha(mTopRoot2, false);
+                        // 未出画阶段右上角操作区(投屏/画中画/设置)钉住,不随操作栏一起收
+                        if (!mTopRightPinned) toggleViewShowWithAlpha(mTopRoot2, false);
                         toggleViewShowWithAlpha(mScreenRotateView, false);
                         if (!isLock){// 未上锁,随底部显示
                             toggleViewShowWithAlpha(mLockView, false);
+                            toggleViewShowWithAlpha(mMarkAdView, false);
                             // 系统时间与锁定键同步隐藏(锁定态由 lockRunnable 统一管)
                             if (mFullWindows) {
                                 toggleViewShowWithAlpha(mPlayPauseTime, false);
@@ -170,6 +177,8 @@ public class VodController extends BaseController implements PlaybackSettingsCon
     public TextView mPlayRetry;
     public TextView mPlayRefresh;
     ImageView mLockView;
+    /** 标记广告键(锁定键上方):仅「自定义过滤」档显示,点击交给宿主按当前分片生成规则 */
+    private ImageView mMarkAdView;
     private ImageView mScreenRotateView;
     Handler myHandle;
     Runnable myRunnable;
@@ -179,6 +188,12 @@ public class VodController extends BaseController implements PlaybackSettingsCon
     int videoPlayState = 0;
     LockRunnable lockRunnable = new LockRunnable();
     private boolean isLock = false;
+    /**
+     * 本次起播还没有出过画面(起播/切集/失败重试阶段):右上角操作区(投屏/画中画/设置)钉住常显。
+     * 设置里的播放器、解码、画面缩放、跳过片头片尾等选项不依赖视频解码成功,加载阶段就该能点进去;
+     * 首帧出来后解除钉住,回到「点击唤出、闲置隐藏」,不破坏全屏沉浸。
+     */
+    private boolean mTopRightPinned;
     private ParseAdapter mParseAdapter;
 
     private Runnable myRunnable2 = new Runnable() {
@@ -206,6 +221,7 @@ public class VodController extends BaseController implements PlaybackSettingsCon
         public void run() {
             if (isLock){//上锁的才隐藏,非上锁状态随操作栏显示隐藏
                 mLockView.setVisibility(GONE);
+                mMarkAdView.setVisibility(GONE);
                 // 系统时间与锁定键同步:同一计时到点一起隐藏
                 if (mFullWindows) {
                     mPlayPauseTime.setVisibility(GONE);
@@ -257,8 +273,14 @@ public class VodController extends BaseController implements PlaybackSettingsCon
         mChooseSeries = findViewById(R.id.choose_series);
         mChooseDownload = findViewById(R.id.choose_download);
         mLockView = findViewById(R.id.iv_lock);
+        mMarkAdView = findViewById(R.id.iv_mark_ad);
+        mMarkAdView.setOnClickListener(v -> {
+            FastClickCheckUtil.check(v);
+            if (listener != null) listener.markAdSegment();
+        });
         mScreenRotateView = findViewById(R.id.iv_screen_rotate);
         positionSystemTime(mPlayPauseTime, mLockView, mBottomRoot);
+        setupMarkAdPosition();
         mAdaptiveProgressLayout = new AdaptiveVodProgressLayout(this);
         mAdaptiveProgressLayout.setAdaptive(false);
 
@@ -652,6 +674,25 @@ public class VodController extends BaseController implements PlaybackSettingsCon
             }
             return false;
         });
+        // 控制器一出现就进"未出画"阶段:加载中也能直接点右上角设置,不必先等出画
+        setTopRightPinned(true);
+    }
+
+    /**
+     * 未出画阶段钉住右上角操作区(投屏/画中画/设置):不随操作栏隐藏、不受闲置计时影响。
+     * 首帧出来后解除钉住,恢复「点击唤出、闲置 5 秒隐藏」的常规节奏。
+     */
+    private void setTopRightPinned(boolean pinned) {
+        if (mTopRightPinned == pinned) return;
+        mTopRightPinned = pinned;
+        if (mTopRoot2 == null) return;
+        if (pinned) {
+            // 构造期 initView 里 mHandler 还没建好;排在队里的"隐藏操作栏"会收走它,先撤掉
+            if (mHandler != null) mHandler.removeMessages(1003);
+            toggleViewShowWithAlpha(mTopRoot2, true);
+        } else if (!isBottomVisible()) {
+            toggleViewShowWithAlpha(mTopRoot2, false);
+        }
     }
 
     public void setSpeed(String speedStr) {
@@ -809,6 +850,49 @@ public class VodController extends BaseController implements PlaybackSettingsCon
 
     @Override public int getVideoPurifyMode() { return PlayConfig.getVideoPurifyMode(); }
 
+    /**
+     * 标记广告键的纵向锚点:固定在「设置键中心」与「锁定键中心」的中点。
+     * 用布局回调实时重算,页面尺寸怎么变(竖屏预览 / 横屏全屏 / 画中画)都保持这个关系;
+     * 不能用固定 marginBottom —— 播放器一矮,固定偏移就会把图标挤到顶部,和设置键叠在一起。
+     */
+    private void setupMarkAdPosition() {
+        View root = findViewById(R.id.rootView);
+        View setting = findViewById(R.id.setting);
+        if (root == null || setting == null) return;
+        View.OnLayoutChangeListener update = (v, left, top, right, bottom,
+                                              oldLeft, oldTop, oldRight, oldBottom) -> updateMarkAdPosition();
+        root.addOnLayoutChangeListener(update);
+        mLockView.addOnLayoutChangeListener(update);
+        setting.addOnLayoutChangeListener(update);
+    }
+
+    /** 标记广告键居中于设置键与锁定键的中心点(cx 由 layout_gravity=right 保证与两者同列)。 */
+    private void updateMarkAdPosition() {
+        if (mMarkAdView == null || mLockView == null) return;
+        View root = findViewById(R.id.rootView);
+        View setting = findViewById(R.id.setting);
+        if (root == null || setting == null) return;
+        if (mMarkAdView.getHeight() == 0 || mLockView.getHeight() == 0 || setting.getHeight() == 0) return;
+        int[] rootLoc = new int[2];
+        root.getLocationOnScreen(rootLoc);
+        int[] settingLoc = new int[2];
+        setting.getLocationOnScreen(settingLoc);
+        float settingCenter = settingLoc[1] - rootLoc[1] + setting.getHeight() / 2f;
+        float lockCenter = (mLockView.getTop() + mLockView.getBottom()) / 2f;
+        float targetCenter = (settingCenter + lockCenter) / 2f;
+        float layoutCenter = (mMarkAdView.getTop() + mMarkAdView.getBottom()) / 2f;
+        mMarkAdView.setTranslationY(targetCenter - layoutCenter);
+        // 横向同样以锁定键为锚：两者布局参数一致，但个别尺寸下右对齐会差一个 margin，直接对齐左边缘
+        if (mMarkAdView.getParent() == mLockView.getParent()) {
+            mMarkAdView.setTranslationX(mLockView.getLeft() - mMarkAdView.getLeft());
+        }
+    }
+
+    /** 标记广告键只在「自定义过滤」档出现:规则要写进自定义列表,其他档位标了也不生效。 */
+    private boolean markAdEnabled() {
+        return PlayConfig.getVideoPurifyMode() == PlayConfig.VIDEO_PURIFY_CUSTOM;
+    }
+
     @Override
     public void setVideoPurifyMode(int mode) {
         if (PlayConfig.getVideoPurifyMode() == mode) return;
@@ -956,6 +1040,9 @@ public class VodController extends BaseController implements PlaybackSettingsCon
         void showSetting();
 
         void pip();
+
+        /** 全屏控制栏「标记广告」键(锁定键上方):宿主按当前播放位置的分片生成规则并写入自定义过滤。 */
+        void markAdSegment();
 
         /** 全屏控制栏"下载"按钮:打开下载选择右侧抽屉(不退出全屏) */
         void showDownload();
@@ -1129,8 +1216,15 @@ public class VodController extends BaseController implements PlaybackSettingsCon
     protected void onPlayStateChanged(int playState) {
         super.onPlayStateChanged(playState);
         if (isLock && !isLocked()) setLocked(true);
+        // 首帧出画才解除右上角钉住;切集/重播回到 IDLE 时重新钉住(加载阶段设置照样可点)
+        if (playState == VideoView.STATE_PLAYING) {
+            setTopRightPinned(false);
+        } else if (playState == VideoView.STATE_IDLE) {
+            setTopRightPinned(true);
+        }
         if (browserRemote) {
             videoPlayState = playState;
+            setTopRightPinned(false); // 投屏时本机不出画,别让"未出画常显"一直挂着
             renderBrowserRemoteProgress();
             return;
         }
@@ -1326,7 +1420,7 @@ public class VodController extends BaseController implements PlaybackSettingsCon
         // 已展开控件的触摸区域不响应跳转，画面左右侧才交给双击手势。
         if (mProgressRoot.getVisibility() == VISIBLE) return true;
         return handleDoubleTapSeek(e, mBottomRoot, mTopRoot1, mTopRoot2,
-                mLockView, mScreenRotateView, mPlayPauseTime)
+                mLockView, mMarkAdView, mScreenRotateView, mPlayPauseTime)
                 || super.onDoubleTap(e);
     }
 

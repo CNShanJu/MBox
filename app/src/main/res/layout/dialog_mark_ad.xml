@@ -1,0 +1,144 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 播放中「标记为广告」:当前分片地址 + 三种匹配方式(关键词 / 域名 / 分片) + 可改的规则输入框 + 命中数。
+     组件自解释,不常驻说明文本:方式名即含义,示例放输入框占位,命中数随输入值实时显示。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:orientation="vertical"
+    android:paddingHorizontal="20dp"
+    android:paddingVertical="20dp">
+
+    <TextView
+        android:id="@+id/tv_title"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:text="标记为广告"
+        android:textColor="@color/text_foreground"
+        android:textSize="16sp"
+        android:textStyle="bold" />
+
+    <!-- 当前分片地址：单行中间省略（完整内容点开卡片看/复制），右侧复制图标即"可点开"的提示 -->
+    <LinearLayout
+        android:id="@+id/row_segment"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:background="?attr/selectableItemBackground"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/tv_segment"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:ellipsize="middle"
+            android:maxLines="1"
+            android:textColor="@color/text_sub_foreground"
+            android:textSize="12sp"
+            tools:text="https://cdn.example.com/20261119/eklz2yh9/1000kb/hls/seg-3.ts" />
+
+        <ImageView
+            android:id="@+id/iv_copy"
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginStart="6dp"
+            android:contentDescription="查看并复制分片地址"
+            android:padding="1dp"
+            android:src="@drawable/ic_copy"
+            app:tint="@color/text_sub_foreground" />
+    </LinearLayout>
+
+    <!-- 三种匹配方式等分整行宽度;当前方式的解析结果自动填进下面的输入框,可再改 -->
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:orientation="horizontal">
+
+        <TextView
+            android:id="@+id/chip_keyword"
+            style="@style/PageBgChip"
+            android:layout_marginStart="0dp"
+            android:text="关键词" />
+
+        <TextView
+            android:id="@+id/chip_domain"
+            style="@style/PageBgChip"
+            android:text="域名" />
+
+        <TextView
+            android:id="@+id/chip_path"
+            style="@style/PageBgChip"
+            android:layout_marginEnd="0dp"
+            android:text="分片" />
+    </LinearLayout>
+
+    <com.google.android.material.textfield.TextInputLayout
+        android:id="@+id/til_rule"
+        style="@style/Widget.MaterialComponents.TextInputLayout.OutlinedBox.Dense"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="12dp"
+        app:boxStrokeColor="@color/text_main_half"
+        app:hintTextColor="@color/text_main_half"
+        app:placeholderTextColor="@color/text_main_half">
+
+        <EditText
+            android:id="@+id/et_rule"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@null"
+            android:hint="如 /ads/"
+            android:imeOptions="actionDone"
+            android:maxLength="128"
+            android:singleLine="true"
+            android:textColor="@color/text_foreground"
+            android:textColorHint="@color/text_main_half"
+            android:textSize="14sp" />
+    </com.google.android.material.textfield.TextInputLayout>
+
+    <TextView
+        android:id="@+id/tv_hits"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="6dp"
+        android:maxLines="1"
+        android:textColor="@color/text_sub_foreground"
+        android:textSize="12sp"
+        android:visibility="gone"
+        tools:text="命中 12 片"
+        tools:visibility="visible" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="14dp"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_cancel"
+            style="@style/BtnSecondary"
+            android:layout_width="0dp"
+            android:layout_height="33dp"
+            android:layout_marginEnd="20dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="取 消" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/btn_confirm"
+            style="@style/BtnPrimary"
+            android:layout_width="0dp"
+            android:layout_height="33dp"
+            android:layout_weight="1"
+            android:insetTop="0dp"
+            android:insetBottom="0dp"
+            android:text="标 记" />
+    </LinearLayout>
+</LinearLayout>

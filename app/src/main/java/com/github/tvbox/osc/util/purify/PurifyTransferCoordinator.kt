@@ -8,7 +8,9 @@ import com.github.tvbox.osc.log.Category
 import com.github.tvbox.osc.log.LogStore
 import com.github.tvbox.osc.player.api.PlayConfig
 import com.github.tvbox.osc.player.api.PurifyMergeResult
+import com.github.tvbox.osc.util.HCallBack
 import com.github.tvbox.osc.util.HeavyTaskUtil
+import com.github.tvbox.osc.util.HttpClient
 import java.io.IOException
 import java.nio.charset.StandardCharsets
 
@@ -35,9 +37,15 @@ class PurifyTransferCoordinator(
     private val appContext = context.applicationContext
     private val main = Handler(Looper.getMainLooper())
 
-    /** 导出当前规则到用户选定的文件（SAF CreateDocument 的 Uri）。 */
-    fun exportTo(uri: Uri) {
-        val rules = PlayConfig.getVideoPurifyCustomFragments()
+    private companion object {
+        const val IMPORT_TAG = "purify-rule-import"
+    }
+
+    /**
+     * 导出规则到用户选定的文件（SAF CreateDocument 的 Uri）。
+     * [rules] 默认导出全部；多选态导出时传勾选的那几条，顺序与列表一致。
+     */
+    fun exportTo(uri: Uri, rules: List<String> = PlayConfig.getVideoPurifyCustomFragments()) {
         if (rules.isEmpty()) {
             host.showToast("暂无可导出的规则")
             return
@@ -69,41 +77,103 @@ class PurifyTransferCoordinator(
     fun importFrom(uri: Uri) {
         host.showLoading("正在读取规则文件…")
         HeavyTaskUtil.getBigTaskExecutorService().execute {
-            var parsed: PurifyRuleFile.ParseResult? = null
-            var merged: PurifyMergeResult? = null
-            var error: String? = null
+            var text: String? = null
+            var readError: String? = null
             try {
-                val text = appContext.contentResolver.openInputStream(uri)?.use { input ->
+                text = appContext.contentResolver.openInputStream(uri)?.use { input ->
                     String(PurifyRuleFile.readBounded(input), StandardCharsets.UTF_8)
                 } ?: throw IOException("无法读取所选文件")
-                val result = PurifyRuleFile.parse(text)
-                if (result.rules.isEmpty()) {
-                    error = emptyReason(result)
-                } else {
-                    parsed = result
-                    val outcome = PlayConfig.mergeVideoPurifyCustomFragments(result.rules)
-                    merged = outcome
-                    LogStore.log(Category.SYSTEM,
-                        "过滤片段: 导入 新增${outcome.added} 已存在${outcome.duplicated} 超限${outcome.overflow}")
-                }
             } catch (failure: Throwable) {
-                error = messageOf(failure)
+                readError = messageOf(failure)
                 LogStore.fail(Category.SYSTEM, "过滤片段: 导入失败 (${failure.javaClass.simpleName})")
             }
-            main.post {
-                host.dismissLoading()
-                if (!host.isPageActive()) return@post
-                val problem = error
-                if (problem != null) {
-                    host.showToast("导入失败：$problem")
-                    return@post
+            val content = text
+            if (content == null) {
+                val reason = readError
+                main.post {
+                    host.dismissLoading()
+                    if (host.isPageActive()) host.showToast("导入失败：$reason")
                 }
-                val result = parsed ?: return@post
-                val outcome = merged ?: return@post
-                host.onRulesChanged()
-                host.showToast(summary(result, outcome))
-                detail(result, outcome)?.let { host.showDetail("导入结果", it) }
+                return@execute
             }
+            applyText(content, "文件")
+        }
+    }
+
+    /**
+     * 从线上地址（http/https）拉取规则并合并导入；支持纯文本（每行一条）与 JSON。
+     *
+     * <p>下载在 HttpClient 的主线程回调里只做长度检查，解析与合并仍丢进后台线程，
+     * 避免大文件解析卡住界面。
+     */
+    fun importFromUrl(url: String) {
+        host.showLoading("正在获取线上规则…")
+        HttpClient.get(url, IMPORT_TAG, object : HCallBack {
+            override fun onSuccess(content: String) {
+                if (content.isBlank()) {
+                    main.post {
+                        host.dismissLoading()
+                        if (host.isPageActive()) host.showToast("线上规则是空的")
+                    }
+                    return
+                }
+                // 与本地文件同一个上限，避免有人拿一个几 MB 的全网广告库来撞
+                if (content.length > PurifyRuleFile.MAX_BYTES) {
+                    main.post {
+                        host.dismissLoading()
+                        if (host.isPageActive()) {
+                            host.showToast("规则文件超过 ${PurifyRuleFile.MAX_BYTES / 1024} KB，未导入")
+                        }
+                    }
+                    return
+                }
+                HeavyTaskUtil.getBigTaskExecutorService().execute { applyText(content, "线上规则") }
+            }
+
+            override fun onError(e: Throwable) {
+                val reason = messageOf(e)
+                LogStore.fail(Category.SYSTEM, "过滤片段: 线上规则获取失败 (${e.javaClass.simpleName})")
+                main.post {
+                    host.dismissLoading()
+                    if (host.isPageActive()) host.showToast("获取失败：$reason")
+                }
+            }
+        })
+    }
+
+    /** 解析并合并一段规则文本（后台线程调用；结果统一切回主线程反馈）。 */
+    private fun applyText(text: String, source: String) {
+        var parsed: PurifyRuleFile.ParseResult? = null
+        var merged: PurifyMergeResult? = null
+        var error: String? = null
+        try {
+            val result = PurifyRuleFile.parse(text)
+            if (result.rules.isEmpty()) {
+                error = emptyReason(result)
+            } else {
+                parsed = result
+                val outcome = PlayConfig.mergeVideoPurifyCustomFragments(result.rules)
+                merged = outcome
+                LogStore.log(Category.SYSTEM,
+                    "过滤片段: $source 导入 新增${outcome.added} 已存在${outcome.duplicated} 超限${outcome.overflow}")
+            }
+        } catch (failure: Throwable) {
+            error = messageOf(failure)
+            LogStore.fail(Category.SYSTEM, "过滤片段: $source 导入失败 (${failure.javaClass.simpleName})")
+        }
+        main.post {
+            host.dismissLoading()
+            if (!host.isPageActive()) return@post
+            val problem = error
+            if (problem != null) {
+                host.showToast("导入失败：$problem")
+                return@post
+            }
+            val result = parsed ?: return@post
+            val outcome = merged ?: return@post
+            host.onRulesChanged()
+            host.showToast(summary(result, outcome))
+            detail(result, outcome)?.let { host.showDetail("导入结果", it) }
         }
     }
 

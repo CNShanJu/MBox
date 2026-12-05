@@ -42,12 +42,31 @@ public final class M3u8Purifier {
      */
     public static final String EXTINF_RULE_PREFIX = "extinf:";
 
+    /**
+     * 域名规则前缀：只比分片地址的域名（host），忽略路径与 {@code ?} 后的参数；
+     * 规则 {@code domain:ads.com} 命中 {@code ads.com} 与其子域名 {@code x.ads.com}。
+     * 适用于广告走独立域名、但路径每次都不一样的情况。
+     */
+    public static final String DOMAIN_RULE_PREFIX = "domain:";
+
+    /**
+     * 正则关键词前缀：关键词这一档的扩展写法，{@code regex:} 开头的规则按**正则**匹配分片路径
+     * （不区分大小写、只要路径里有一处匹配就算命中），用于表达关键词/精准地址表达不了的形态，
+     * 如按时长命名的广告切片 {@code regex:\d{2}s\.ts$}、{@code regex:/(ad|ads|promo)\d*\.ts$}。
+     * 只对 path 跑，不碰域名与 query —— 需要按域名匹配请用 {@link #DOMAIN_RULE_PREFIX}。
+     */
+    public static final String REGEX_RULE_PREFIX = "regex:";
+
     /** 规则模式：关键词（分片 URL 子串）。 */
     public static final int RULE_KEYWORD = 0;
     /** 规则模式：精准片段地址（只比较 URL path）。 */
     public static final int RULE_PATH = 1;
-    /** 规则模式：EXTINF 行子串。 */
+    /** 规则模式：EXTINF 行子串（存量规则，界面已并入「分片」一档，不再单独提供）。 */
     public static final int RULE_EXTINF = 2;
+    /** 规则模式：域名（只比较 URL host）。 */
+    public static final int RULE_DOMAIN = 3;
+    /** 规则模式：正则（界面上属「关键词」一档的扩展写法，只对 URL path 匹配）。 */
+    public static final int RULE_REGEX = 4;
 
     private M3u8Purifier() {
     }
@@ -57,6 +76,34 @@ public final class M3u8Purifier {
         if (value == null) return false;
         String v = value.trim();
         return v.regionMatches(true, 0, PATH_RULE_PREFIX, 0, PATH_RULE_PREFIX.length());
+    }
+
+    /** 该规则是否为正则关键词规则(前缀大小写不敏感)。 */
+    public static boolean isRegexRule(String value) {
+        if (value == null) return false;
+        String v = value.trim();
+        return v.regionMatches(true, 0, REGEX_RULE_PREFIX, 0, REGEX_RULE_PREFIX.length());
+    }
+
+    /**
+     * 编译一条 {@code regex:} 规则；前缀缺失或正则语法错误返回 null（调用方按"这条规则无效"跳过，不抛异常）。
+     * 匹配不区分大小写：分片地址归一化成小写后再比对，用户写 {@code AD\d} 也能命中 {@code /ads/ad1.ts}。
+     */
+    public static Pattern compileRegexRule(String value) {
+        String body = ruleValue(value);
+        if (body.isEmpty()) return null;
+        try {
+            return Pattern.compile(body, Pattern.CASE_INSENSITIVE);
+        } catch (RuntimeException error) {
+            return null;
+        }
+    }
+
+    /** 该规则是否为域名规则(前缀大小写不敏感)。 */
+    public static boolean isDomainRule(String value) {
+        if (value == null) return false;
+        String v = value.trim();
+        return v.regionMatches(true, 0, DOMAIN_RULE_PREFIX, 0, DOMAIN_RULE_PREFIX.length());
     }
 
     /**
@@ -86,14 +133,18 @@ public final class M3u8Purifier {
     public static int ruleMode(String value) {
         if (isPathRule(value)) return RULE_PATH;
         if (isExtinfRule(value)) return RULE_EXTINF;
+        if (isDomainRule(value)) return RULE_DOMAIN;
+        if (isRegexRule(value)) return RULE_REGEX;
         return RULE_KEYWORD;
     }
 
-    /** 去掉规则前缀,得到展示/编辑用的原文(精准规则为 path 表达式,关键词规则原样)。 */
+    /** 去掉规则前缀,得到展示/编辑用的原文(精准规则为 path 表达式,域名规则为域名,正则规则为正则原文)。 */
     public static String ruleValue(String value) {
         if (value == null) return "";
         String v = value.trim();
         if (isPathRule(v)) return v.substring(PATH_RULE_PREFIX.length()).trim();
+        if (isDomainRule(v)) return v.substring(DOMAIN_RULE_PREFIX.length()).trim();
+        if (isRegexRule(v)) return v.substring(REGEX_RULE_PREFIX.length()).trim();
         int extinfPrefix = extinfPrefixLength(v);
         return extinfPrefix >= 0 ? v.substring(extinfPrefix).trim() : v;
     }
@@ -101,10 +152,15 @@ public final class M3u8Purifier {
     /** 把输入值按模式打包成存储值；会先剥掉已有前缀，避免切换模式时前缀叠加。 */
     public static String buildRule(String value, int mode) {
         String v = value == null ? "" : value.trim();
+        // 正则原样保留（大小写与转义都有意义）：显式选正则档，或关键词档里手写 regex: 前缀
+        if (mode == RULE_REGEX) return REGEX_RULE_PREFIX + ruleValue(v);
+        if (mode == RULE_KEYWORD && isRegexRule(v)) return REGEX_RULE_PREFIX + ruleValue(v);
         if (ruleMode(v) != RULE_KEYWORD) v = ruleValue(v);
         switch (mode) {
             case RULE_PATH:
                 return PATH_RULE_PREFIX + v;
+            case RULE_DOMAIN:
+                return DOMAIN_RULE_PREFIX + v;
             case RULE_EXTINF:
                 return EXTINF_RULE_PREFIX + v;
             default:
@@ -189,11 +245,13 @@ public final class M3u8Purifier {
 
     /**
      * 自定义过滤:命中用户规则的分片整段删除,连同它自己的 {@code #EXTINF} 等专属标签一起去掉,
-     * 避免留下空条目。规则分三类,可混用:
+     * 避免留下空条目。规则可混用:
      * <ul>
-     *   <li>关键词(无前缀)：分片 URL 的子串；</li>
-     *   <li>{@code path:}：只比较分片 URL 的 path，忽略域名与 query；</li>
-     *   <li>{@code extinf:}：比较分片自己的 {@code #EXTINF:...} 行（含标题文字），不碰 URL。</li>
+     *   <li>关键词(无前缀)：分片 URL 的子串（界面的「关键词」）；</li>
+     *   <li>{@code regex:}：关键词这一档的正则写法，只对分片 URL 的 path 跑正则（界面同属「关键词」）；</li>
+     *   <li>{@code domain:}：只比较分片 URL 的 host，含子域名（界面的「域名」）；</li>
+     *   <li>{@code path:}：只比较分片 URL 的 path，忽略域名与 query（界面的「分片」）；</li>
+     *   <li>{@code extinf:}：比较分片自己的 {@code #EXTINF:...} 行（标题文字）；存量规则继续生效，界面并入「分片」一档。</li>
      * </ul>
      *
      * <p>采取保守策略:清单含字节范围/fMP4 init/多码率/CUE 标记等
@@ -213,13 +271,25 @@ public final class M3u8Purifier {
         List<String> keywordNeedles = new ArrayList<>();
         List<String> pathNeedles = new ArrayList<>();
         List<String> extinfNeedles = new ArrayList<>();
+        List<String> domainNeedles = new ArrayList<>();
+        List<Pattern> regexPatterns = new ArrayList<>();
         for (String fragment : fragments) {
             if (fragment == null) continue;
-            String value = fragment.trim().toLowerCase(Locale.ROOT);
-            if (value.isEmpty()) continue;
+            String raw = fragment.trim();
+            if (raw.isEmpty()) continue;
+            // 正则保留原始大小写与转义;编译失败(语法错)的规则跳过,不影响其它规则
+            if (isRegexRule(raw)) {
+                Pattern pattern = compileRegexRule(raw);
+                if (pattern != null) regexPatterns.add(pattern);
+                continue;
+            }
+            String value = raw.toLowerCase(Locale.ROOT);
             if (isPathRule(value)) {
                 String path = normalizePath(ruleValue(value));
                 if (!path.isEmpty()) pathNeedles.add(path);
+            } else if (isDomainRule(value)) {
+                String domain = normalizeDomain(ruleValue(value));
+                if (!domain.isEmpty()) domainNeedles.add(domain);
             } else if (isExtinfRule(value)) {
                 String needle = ruleValue(value);
                 if (!needle.isEmpty()) extinfNeedles.add(needle);
@@ -227,7 +297,8 @@ public final class M3u8Purifier {
                 keywordNeedles.add(value);
             }
         }
-        if (keywordNeedles.isEmpty() && pathNeedles.isEmpty() && extinfNeedles.isEmpty()) return null;
+        if (keywordNeedles.isEmpty() && pathNeedles.isEmpty() && extinfNeedles.isEmpty()
+                && domainNeedles.isEmpty() && regexPatterns.isEmpty()) return null;
 
         String content = stripBom(m3u8content);
         if (!content.startsWith("#EXTM3U")) return null;
@@ -275,6 +346,28 @@ public final class M3u8Purifier {
                     // path 以 "/" 开头,endsWith 天然按路径段对齐:
                     // /x/seg1.ts 命中规则 /seg1.ts,但不会误伤 /x/seg10.ts 或 /x/seg1.ts.bak
                     if (segmentPath.equals(path) || segmentPath.endsWith(path)) {
+                        matched = true;
+                        break;
+                    }
+                }
+            }
+            // 域名规则只看 host:命中同一域名及其子域名,不碰路径与签名参数。
+            if (!matched && !domainNeedles.isEmpty()) {
+                String segmentHost = hostOf(absolute);
+                if (!segmentHost.isEmpty()) {
+                    for (String domain : domainNeedles) {
+                        if (segmentHost.equals(domain) || segmentHost.endsWith("." + domain)) {
+                            matched = true;
+                            break;
+                        }
+                    }
+                }
+            }
+            // 正则关键词只跑 path(不碰域名与 query,避免签名参数里的随机串误判),有一处匹配即命中。
+            if (!matched && !regexPatterns.isEmpty()) {
+                String segmentPath = normalizePath(absolute);
+                for (Pattern pattern : regexPatterns) {
+                    if (pattern.matcher(segmentPath).find()) {
                         matched = true;
                         break;
                     }
@@ -351,6 +444,80 @@ public final class M3u8Purifier {
         if (s.isEmpty()) return "";
         if (!s.startsWith("/")) s = "/" + s;
         return s.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 取地址的 host(小写,去端口与 userinfo);不含协议或解析不出返回空串。
+     * 域名规则按它比较,不接受子域名之外的模糊匹配。
+     */
+    public static String hostOf(String url) {
+        if (url == null) return "";
+        String s = url.trim();
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) s = s.substring(scheme + 3);
+        int end = s.length();
+        int slash = s.indexOf('/');
+        if (slash >= 0) end = Math.min(end, slash);
+        int query = s.indexOf('?');
+        if (query >= 0) end = Math.min(end, query);
+        int hash = s.indexOf('#');
+        if (hash >= 0) end = Math.min(end, hash);
+        String host = s.substring(0, end);
+        int at = host.lastIndexOf('@');
+        if (at >= 0) host = host.substring(at + 1);
+        if (host.startsWith("[")) {
+            int close = host.indexOf(']');
+            if (close > 0) host = host.substring(0, close + 1);
+        } else {
+            int colon = host.indexOf(':');
+            if (colon >= 0) host = host.substring(0, colon);
+        }
+        return host.toLowerCase(Locale.ROOT);
+    }
+
+    /**
+     * 把用户输入的域名归一化成 host:接受 {@code ads.com}、{@code *.ads.com}、
+     * {@code https://ads.com/x?y}，统一输出 {@code ads.com}；空/只有协议时返回空串。
+     */
+    public static String normalizeDomain(String value) {
+        if (value == null) return "";
+        String s = value.trim().toLowerCase(Locale.ROOT);
+        if (s.startsWith("*.")) s = s.substring(2);
+        int scheme = s.indexOf("://");
+        if (scheme >= 0) s = s.substring(scheme + 3);
+        int slash = s.indexOf('/');
+        if (slash >= 0) s = s.substring(0, slash);
+        int at = s.lastIndexOf('@');
+        if (at >= 0) s = s.substring(at + 1);
+        int colon = s.indexOf(':');
+        if (colon >= 0) s = s.substring(0, colon);
+        return s;
+    }
+
+    /**
+     * 无前缀的关键词规则是否"看起来是个域名"（形如 {@code ads.example.com}）。
+     * 仅用于界面展示分类（标「域名」而非「关键词」），不改变匹配方式 ——
+     * 域名本身就是 URL 的子串，关键词匹配天然覆盖。存量规则靠它得到正确标签。
+     */
+    public static boolean looksLikeDomain(String value) {
+        String v = ruleValue(value).toLowerCase(Locale.ROOT);
+        if (v.isEmpty() || v.indexOf('/') >= 0 || v.indexOf('?') >= 0
+                || v.indexOf(' ') >= 0 || v.indexOf(':') >= 0) return false;
+        String[] parts = v.split("\\.");
+        if (parts.length < 2) return false;
+        for (String part : parts) {
+            if (part.isEmpty()) return false;
+            for (int i = 0; i < part.length(); i++) {
+                char c = part.charAt(i);
+                if (!Character.isLetterOrDigit(c) && c != '-') return false;
+            }
+        }
+        String tld = parts[parts.length - 1];
+        if (tld.length() < 2) return false;
+        for (int i = 0; i < tld.length(); i++) {
+            if (!Character.isLetter(tld.charAt(i))) return false;
+        }
+        return true;
     }
 
     /** 清单级全局/状态标签:删分片时保留,否则清单会失去头标记/版本信息,或后续分片失去密钥上下文而被判废/黑屏。 */

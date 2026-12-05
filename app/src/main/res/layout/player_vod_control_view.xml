@@ -79,21 +79,43 @@
 
     </LinearLayout>
 
+    <!-- 标记广告:与设置键/锁定键同列,纵向固定在两者中心的中点。
+         位置由 VodController 按实际布局实时计算(不再用固定 marginBottom:播放器变矮时会被挤到顶部压住设置键)。
+         画在视频画面上 → 固定白,不走主题色;显示/隐藏与锁定键同步。
+         尺寸与内边距和右上角设置键一致(34dp + 3dp):图标画出的实际大小、右边缘与中心线都同一条竖线。 -->
+    <ImageView
+        android:id="@+id/iv_mark_ad"
+        android:layout_width="30dp"
+        android:layout_height="30dp"
+        android:layout_gravity="right|center_vertical"
+        android:layout_marginRight="@dimen/dp_10"
+        android:layout_marginLeft="@dimen/dp_30"
+        android:clickable="true"
+        android:focusable="true"
+        android:contentDescription="@string/player_mark_ad"
+        android:padding="3dp"
+        android:scaleType="fitCenter"
+        android:src="@drawable/ic_ad_mark"
+        android:visibility="gone"
+        tools:visibility="visible" />
+
+    <!-- 锁定键与标记广告键、右上角设置键同规格(34dp + 3dp),三者在同一条竖线上且图标视觉大小一致。 -->
     <ImageView
         android:id="@+id/iv_lock"
-        android:layout_width="36dp"
-        android:layout_height="40dp"
+        android:layout_width="28dp"
+        android:layout_height="28dp"
         android:layout_gravity="right|center"
         android:layout_marginRight="@dimen/dp_10"
         android:layout_marginLeft="@dimen/dp_30"
         android:clickable="true"
         android:focusable="true"
-        android:paddingHorizontal="6dp"
+        android:padding="3dp"
+        android:scaleType="fitCenter"
         android:src="@drawable/ic_unlock"
         android:visibility="invisible"
         tools:visibility="visible" />
 
-    <!-- 图标可见左边缘与返回、暂停等左侧图标对齐，按钮尺寸与锁定键一致。 -->
+    <!-- 图标可见左边缘与返回、暂停等左侧图标对齐；属左侧图标组,不跟右侧锁定/标记键同规格。 -->
     <ImageView
         android:id="@+id/iv_screen_rotate"
         android:layout_width="36dp"
@@ -165,8 +187,8 @@
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/pip"
-                android:layout_width="32dp"
-                android:layout_height="32dp"
+                android:layout_width="28dp"
+                android:layout_height="28dp"
                 android:layout_marginEnd="8dp"
                 android:padding="3dp"
                 android:scaleType="fitCenter"
@@ -175,8 +197,8 @@
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/cast"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
+                android:layout_width="26dp"
+                android:layout_height="26dp"
                 android:layout_marginEnd="8dp"
                 android:padding="3dp"
                 android:scaleType="fitCenter"
@@ -185,8 +207,8 @@
 
             <androidx.appcompat.widget.AppCompatImageView
                 android:id="@+id/setting"
-                android:layout_width="34dp"
-                android:layout_height="34dp"
+                android:layout_width="30dp"
+                android:layout_height="30dp"
                 android:scaleType="fitCenter"
                 android:padding="3dp"
                 android:src="@drawable/ic_setting"

@@ -452,12 +452,65 @@ public class PlayFragment extends BaseLazyFragment {
             }
 
             @Override
+            public void markAdSegment() {
+                // 自定义过滤档才显示这个键;按当前进度在这轮播放的清单里找到分片,列出自动解析的候选
+                com.github.tvbox.osc.util.purify.HlsPlaylistTracker.Entry tracked =
+                        com.github.tvbox.osc.util.purify.HlsPlaylistTracker.get(mPlaybackGeneration.get());
+                if (tracked == null) {
+                    AppBubble.toast("当前播放没有可标记的分片");
+                    return;
+                }
+                long positionMs = mVideoView == null ? 0 : mVideoView.getCurrentPosition();
+                com.github.tvbox.osc.util.purify.AdSegment segment =
+                        com.github.tvbox.osc.util.purify.AdSegmentLocator.segmentAt(tracked.getContent(), positionMs);
+                java.util.List<com.github.tvbox.osc.util.purify.AdRuleCandidate> candidates =
+                        segment == null ? java.util.Collections.emptyList()
+                                : com.github.tvbox.osc.util.purify.AdSegmentLocator.candidates(tracked.getContent(), segment);
+                if (segment == null) {
+                    AppBubble.toast("当前分片解析不出可用的过滤规则");
+                    return;
+                }
+                // 打开弹窗就暂停:否则用户选规则的这几秒画面还在走,"当前分片"早已不是弹窗里那一片了
+                final boolean[] replaying = {false};
+                final boolean pauseForDialog = !browserCastActive
+                        && mPlaySession != null && mPlaySession.isPlaying();
+                if (pauseForDialog) mPlaySession.pause();
+                // 三种方式始终可切:解析不出候选时也能在弹窗里手填这条规则
+                DialogCoordinator.centerInHostView(mActivity,
+                        new com.github.tvbox.osc.ui.dialog.MarkAdDialog(mActivity, segment.getDisplayUrl(), candidates,
+                                rule -> {
+                                    com.github.tvbox.osc.player.api.PurifyMergeResult outcome =
+                                            PlayConfig.mergeVideoPurifyCustomFragments(
+                                            java.util.Collections.singletonList(rule));
+                                    if (outcome.getAdded() > 0) {
+                                        // 规则只在取清单时参与,重新起播(回到当前进度)才生效
+                                        replaying[0] = true;
+                                        AppBubble.toast("已标记为广告，重新播放生效");
+                                        replay(false);
+                                    } else if (outcome.getDuplicated() > 0) {
+                                        AppBubble.toast("这条规则已在过滤列表里");
+                                    } else {
+                                        AppBubble.toast("过滤规则已满，请先删除不用的规则");
+                                    }
+                                },
+                                () -> {
+                                    // 没触发重播的关闭路径(取消/重复/已满)把播放还回去,别让画面停在原地
+                                    if (pauseForDialog && !replaying[0] && mPlaySession != null) {
+                                        mPlaySession.resume();
+                                    }
+                                })).show();
+            }
+
+            @Override
             public void showParseRoot(boolean show, ParseAdapter adapter) {
                 DetailActivity activity = (DetailActivity) mActivity;
                 activity.showParseRoot(show, adapter);
             }
         });
         mVideoView.setVideoController(mController);
+        // 起播遮罩改挂到画面之上、控制器之下:留在 activity 布局里会盖住整个控制栏,
+        // 未出画阶段的设置入口/锁定键全部看不见(设置里多数选项此时已可点)。
+        mVideoView.setRenderCoverView(mPlayLoadCover);
         mPlaySession = new com.github.tvbox.osc.player.PlayerSession(mVideoView);
         mSubtitleCoordinator = new com.github.tvbox.osc.util.player.SubtitleCoordinator(mActivity, mController,
                 mPlaySession);
@@ -1463,6 +1516,8 @@ public class PlayFragment extends BaseLazyFragment {
             }
         }
         final int purifyMode = PlayConfig.getVideoPurifyMode();
+        // 新一轮取清单:上一轮记下的清单不再对应当前播放,先作废(下面拿到结果再记)
+        com.github.tvbox.osc.util.purify.HlsPlaylistTracker.clear();
 
         HttpClient.get(url, hheaders, "m3u8-1", new HCallBack() {
             @Override
@@ -1548,9 +1603,17 @@ public class PlayFragment extends BaseLazyFragment {
                                     PlayConfig.getVideoPurifyCustomFragments())
                             : com.github.tvbox.osc.util.M3u8Purifier
                                     .removeMinorityUrl(url.substring(0, ilast + 1), content);
-                    if (purified == null && hadBom) {
+                    // 记下实际要交给内核的清单(净化成功与否在这一刻才定),供播放中「标记广告」定位当前分片
+                    recordPlayedPlaylist(generation, url, content, purified);
+                    if (purified == null) {
+                        // 没有可删项(或清单结构不可改写)：不再回落"让内核把同一份清单重新下一次"，
+                        // 用已经取到的这份(只补绝对地址)本机直供，省掉一整次清单往返。
                         purified = com.github.tvbox.osc.util.M3u8Purifier
                                 .normalizeForLocalPlayback(url, content);
+                        if (purified != null) {
+                            logManifestProbe("首级", "无需净化，已取清单本机直供", firstShape,
+                                    PlaylistShape.inspect(purified));
+                        }
                     }
                     RemoteServer.m3u8Content = purified;
                     logManifestProbe("首级", "直接处理", firstShape, PlaylistShape.inspect(purified));
@@ -1584,9 +1647,15 @@ public class PlayFragment extends BaseLazyFragment {
                                         finalforwardurl, content, PlayConfig.getVideoPurifyCustomFragments())
                                 : com.github.tvbox.osc.util.M3u8Purifier
                                         .removeMinorityUrl(finalforwardurl.substring(0, ilast + 1), content);
-                        if (purified == null && hadBom) {
+                        recordPlayedPlaylist(generation, finalforwardurl, content, purified);
+                        if (purified == null) {
+                            // 同上：下级清单已经取到了，别再让内核下一遍，直接本地直供
                             purified = com.github.tvbox.osc.util.M3u8Purifier
                                     .normalizeForLocalPlayback(finalforwardurl, content);
+                            if (purified != null) {
+                                logManifestProbe("下级", "无需净化，已取清单本机直供", lowerShape,
+                                        PlaylistShape.inspect(purified));
+                            }
                         }
                         RemoteServer.m3u8Content = purified;
                         logManifestProbe("下级", lowerShape == null ? "非 HLS 清单，结束净化处理" : "直接处理",
@@ -1616,6 +1685,21 @@ public class PlayFragment extends BaseLazyFragment {
                 continuePurifyOutcome(url, requestHeaders, generation, err, finish, failureKind, fallbackToDirect);
             }
         });
+    }
+
+    /**
+     * 把本次播放实际交给内核的清单交给「标记广告」:净化成功记净化后的那份,否则记只补全了绝对地址的原清单
+     * (直连播放时进度对应的也是原清单);两者分片顺序都与播放进度一致。多码率主清单不记(不知道内核会选哪路)。
+     */
+    private static void recordPlayedPlaylist(long generation, String playlistUrl,
+                                             String content, String purified) {
+        if (purified != null) {
+            com.github.tvbox.osc.util.purify.HlsPlaylistTracker.record(generation, purified, true);
+            return;
+        }
+        String normalized = content != null && content.startsWith("#EXTM3U")
+                ? com.github.tvbox.osc.util.M3u8Purifier.normalizeForLocalPlayback(playlistUrl, content) : null;
+        com.github.tvbox.osc.util.purify.HlsPlaylistTracker.record(generation, normalized, false);
     }
 
     /**
