@@ -64,6 +64,16 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # dev 通道产的是 debug 签名包,签名密钥由 AGP 首次构建时自动生成。
+      # runner 每次都是新机器,不缓存的话每次密钥都不同,同包名(.debug)覆盖安装会签名冲突、必须卸载重装。
+      # 缓存这一份 debug 密钥,让连续的 dev 包签名保持一致(缓存过期时仍需卸载重装一次)。
+      - name: Cache debug keystore (dev channel)
+        if: steps.channel.outputs.variant == 'debug'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: mbox-debug-keystore-v1
+
       # 正式签名经 GitHub Secrets 注入(mbox-release.jks 的 base64 内容 + 口令,
       # 对应 build.gradle 的环境变量读取:KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD)。
       # 只有正式通道(release)需要:dev 通道产 debug 包,用 CI 自动生成的 debug 签名,不碰正式密钥。

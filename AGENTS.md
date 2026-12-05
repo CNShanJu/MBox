@@ -267,7 +267,8 @@ app / feature
      产物名 `MBox_v<版本>-dev_debug.apk`,artifact 名 `MBox-dev-apk`,**只上传 Actions Artifact,不建 Release、不同步 Gitee**);
      `main`/`master` push → **release 包 = 正式版本**(正式签名,artifact 名 `MBox-release-apk`,同样不建 Release);
      `v*` tag → **正式发布**(release 包 + GitHub Release + Gitee 镜像附件)。
-     `dev` 通道不注入正式签名密钥,产出的 debug 包用 CI 的 debug 签名,专供内部验证,不得对外分发。
+     `dev` 通道不注入正式签名密钥,产出的 debug 包用 CI 自动生成的 debug 签名(工作流缓存该密钥;
+     缓存丢失后首个 dev 包与旧包签名不同,需卸载重装一次),专供内部验证,不得对外分发。
    - **为什么发版必须走 main**:只有 `v*` tag 才建 GitHub Release 与 Gitee 附件;
      直接在 dev 的提交上打 tag 等于绕过 main,会让 `main` 长期落后于 `dev`,失去"已确认待发布"这层把关。
    - **日常不发版时**:只 `git push origin dev`(GitHub 权威,Gitee 经 Pull 镜像自动跟上),

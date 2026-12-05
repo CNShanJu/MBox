@@ -160,6 +160,7 @@ export JAVA_HOME=/path/to/jdk17
 
 - **包名**为专属 `com.github.tvbox.osc.mbox`（debug 包为 `.mbox.debug`），可与设备上其他开源 TVBox 应用**共存安装**。
 - **正式签名**为项目专属 `mbox-release.jks`（不入库）；本地读取 `app/keystore.properties`，CI 经 GitHub Secrets 注入。dev 通道的 debug 包不使用正式密钥；`main` 构建缺密钥退回 debug 签名，`v*` 正式 tag 缺密钥中止发布。
+- **dev 包的签名**由 CI 自动生成的 debug 密钥承担，工作流会缓存这份密钥；缓存丢失（过期/重建）后的第一个 dev 包与旧包签名不同，需卸载重装一次。
 - ⚠️ 换包名 + 换签名后新包是「全新应用」，请妥善备份 `mbox-release.jks` 与口令。
 
 ## 文档导航
