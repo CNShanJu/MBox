@@ -394,7 +394,7 @@
                     app:drawableTint="@color/text_foreground"
                     tools:text="过滤" />
 
-                <!-- 自定义过滤片段:直接进管理页,避免选完模式找不到入口 -->
+                <!-- 自定义过滤片段:仅在「自定义过滤」模式下出现,避免常显占位 -->
                 <com.github.tvbox.osc.ui.kit.SizedIconTextView
                     android:id="@+id/video_purify_custom_row"
                     style="@style/WidgetBtn"
@@ -402,6 +402,8 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="8dp"
                     android:contentDescription="进入自定义过滤片段管理"
+                    android:visibility="gone"
+                    tools:visibility="visible"
                     android:drawablePadding="8dp"
                     android:drawableRight="@drawable/ic_seek_right"
                     android:gravity="center"

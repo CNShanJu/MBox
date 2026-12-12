@@ -265,6 +265,9 @@ final class PlayingControlPanel {
         String label = mActivity.getResources().getStringArray(R.array.video_purify_modes)[mode];
         mBinding.videoPurifyRow.setText(label);
         mBinding.videoPurifyRow.setContentDescription("广告过滤，" + label);
+        // 片段管理入口只在「自定义过滤」生效时才有意义:其他模式下用户用不到,常显只会占位
+        mBinding.videoPurifyCustomRow.setVisibility(mode == PlayConfig.VIDEO_PURIFY_CUSTOM
+                ? View.VISIBLE : View.GONE);
     }
 
     private void showVideoPurifyDialog() {
@@ -273,30 +276,15 @@ final class PlayingControlPanel {
                 mActivity.getResources().getStringArray(R.array.video_purify_modes)));
         SelectDialog<String> dialog = new SelectDialog<>(mActivity);
         dialog.setTip("广告过滤");
-        // 已勾选「自定义过滤」时再点它仍进编辑页(默认已选项点不动)
-        dialog.setClickSelectedAlso(true);
         dialog.setAdapter(new SelectDialogAdapter.SelectDialogInterface<String>() {
             @Override
             public void click(String value, int pos) {
                 dialog.cancel();
-                // 点已选中的「自定义过滤」:不切模式,但直接进入片段编辑页
-                if (pos == current) {
-                    if (pos == PlayConfig.VIDEO_PURIFY_CUSTOM && mActivity != null) {
-                        dismissWith(() -> mActivity.startActivity(
-                                new Intent(mActivity, CustomFilterActivity.class)));
-                    }
-                    return;
-                }
+                if (pos == current) return;
                 updateVideoPurifyUi(pos);
                 mBinding.videoPurifyRow.setEnabled(false);
-                // 选到自定义过滤就直接进编辑页,与设置页保持一致,不再只弹找不到入口的 toast
-                final boolean jumpCustom = pos == PlayConfig.VIDEO_PURIFY_CUSTOM;
-                dismissWith(() -> {
-                    mController.setVideoPurifyMode(pos);
-                    if (jumpCustom && mActivity != null) {
-                        mActivity.startActivity(new Intent(mActivity, CustomFilterActivity.class));
-                    }
-                });
+                // 只切模式,不跳片段管理页(需要管理时另有「自定义过滤片段」入口,选完即出现)
+                dismissWith(() -> mController.setVideoPurifyMode(pos));
             }
 
             @Override
