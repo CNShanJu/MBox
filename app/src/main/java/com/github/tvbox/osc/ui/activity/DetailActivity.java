@@ -85,6 +85,7 @@ import com.github.tvbox.osc.util.HttpClient;
 import com.github.tvbox.osc.util.PipHelper;
 import com.github.tvbox.osc.util.ScreenShotListenManager;
 import com.github.tvbox.osc.util.SubtitleHelper;
+import com.github.tvbox.osc.util.player.DownloadAddressResolver;
 import com.github.tvbox.osc.config.SystemConfig;
 import com.github.tvbox.osc.util.Utils;
 import com.github.tvbox.osc.viewmodel.HistoryViewModel;
@@ -2016,8 +2017,12 @@ public class DetailActivity extends BaseVbActivity<ActivityDetailBinding>
                 && TextUtils.equals(previewVodInfo.playFlag, vodInfo.playFlag);
         String finalUrl = !samePlayback || playFragment == null ? "" : playFragment.getFinalUrl();
         Map<String, String> playHeaders = !samePlayback || playFragment == null ? null : playFragment.getPlayHeaders();
-        if (isExternalDownloadAddress(finalUrl)) {
-            launchExternalDownloader(finalUrl, title, playHeaders);
+        // 预览地址常被第三方源包成本机代理(127.0.0.1:端口/proxy?...),这里先还原成源站地址;
+        // 还原不出就落到下面的重新解析,绝不把只活在本机的死链交给外部下载器。
+        DownloadAddressResolver.Result source = DownloadAddressResolver.originOf(finalUrl);
+        if (source != null) {
+            launchExternalDownloader(source.url, title,
+                    DownloadHeaders.merge(playHeaders, source.headers));
             return;
         }
         if (TextUtils.isEmpty(rawUrl)) {
@@ -2039,16 +2044,26 @@ public class DetailActivity extends BaseVbActivity<ActivityDetailBinding>
             runOnUiThread(() -> {
                 if (!isCurrentExternalDownloadRequest(epoch, requestVod, playFlag, index, episode)) return;
                 String resolvedUrl = resolved == null ? null : resolved.url;
-                String url = isExternalDownloadAddress(resolvedUrl) ? resolvedUrl
-                        : isExternalDownloadAddress(rawUrl) ? rawUrl : null;
-                if (url == null) {
-                    toast("该集未解析出可供 1DM+ 下载的地址，请先播放后重试");
-                    return;
+                DownloadAddressResolver.Result prepared = DownloadAddressResolver.originOf(resolvedUrl);
+                String url;
+                Map<String, String> headers;
+                if (prepared != null) {
+                    url = prepared.url;
+                    headers = DownloadHeaders.merge(
+                            DownloadHeaders.mergeForOrigin(finalUrl, url, playHeaders,
+                                    resolved == null ? null : resolved.headers),
+                            prepared.headers);
+                } else {
+                    DownloadAddressResolver.Result rawSource = DownloadAddressResolver.originOf(rawUrl);
+                    if (rawSource == null) {
+                        // 源只给得出本机代理地址(如 do=py 这类要在 App 内解密/转发的源),
+                        // 外部下载器离开本机服务就是死链 —— 说清楚,别让用户反复点。
+                        toast("未解析出可直接下载的地址，请先播放后重试；仍不行请改用内置下载");
+                        return;
+                    }
+                    url = rawSource.url;
+                    headers = DownloadHeaders.merge(rawSource.headers);
                 }
-                Map<String, String> headers = TextUtils.equals(url, resolvedUrl)
-                        ? DownloadHeaders.mergeForOrigin(finalUrl, url, playHeaders,
-                                resolved == null ? null : resolved.headers)
-                        : null;
                 launchExternalDownloader(url, title, headers);
             });
         });
