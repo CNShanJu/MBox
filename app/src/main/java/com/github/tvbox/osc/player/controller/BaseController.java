@@ -73,14 +73,17 @@ public abstract class BaseController extends BaseVideoController implements Gest
             public boolean handleMessage(@NonNull Message msg) {
                 int what = msg.what;
                 switch (what) {
-                    case 100: { // 亮度+音量调整
-                        mSlideInfo.setVisibility(VISIBLE);
-                        mSlideInfo.setText(msg.obj.toString());
+                    case 100: { // 亮度+音量调整:自绘浮层(msg.arg1=类型, msg.arg2=百分比)
+                        if (mSlideHud != null) {
+                            mSlideHud.show(msg.arg1, msg.arg2);
+                        }
                         break;
                     }
 
                     case 101: { // 亮度+音量调整 关闭
-                        mSlideInfo.setVisibility(GONE);
+                        if (mSlideHud != null) {
+                            mSlideHud.hideNow();
+                        }
                         break;
                     }
                     default: {
@@ -102,7 +105,7 @@ public abstract class BaseController extends BaseVideoController implements Gest
         super(context, attrs, defStyleAttr);
     }
 
-    private TextView mSlideInfo;
+    private GestureSlideHudView mSlideHud;
     private View mLoading;
     /**
      * 加载中网速文字(tag=play_load_net_speed,仅点播/本地布局有)。
@@ -147,7 +150,7 @@ public abstract class BaseController extends BaseVideoController implements Gest
         mAudioManager = (AudioManager) getContext().getSystemService(Context.AUDIO_SERVICE);
         mGestureDetector = new GestureDetector(getContext(), this);
         setOnTouchListener(this);
-        mSlideInfo = findViewWithTag("vod_control_slide_info");
+        mSlideHud = (GestureSlideHudView) findViewWithTag("vod_control_slide_hud");
         mLoading = findViewWithTag("vod_control_loading");
         mNetSpeed = findViewWithTag("play_load_net_speed"); // 直播布局无此 tag → null,仅控 loading
         mCenterPlaybackStatus = findViewById(R.id.center_playback_status);
@@ -771,7 +774,8 @@ public abstract class BaseController extends BaseVideoController implements Gest
         }
         Message msg = Message.obtain();
         msg.what = 100;
-        msg.obj = "亮度" + percent + "%";
+        msg.arg1 = GestureSlideHudView.TYPE_BRIGHTNESS;
+        msg.arg2 = percent;
         mHandler.sendMessage(msg);
         mHandler.removeMessages(101);
         mHandler.sendEmptyMessageDelayed(101, 1000);
@@ -794,7 +798,8 @@ public abstract class BaseController extends BaseVideoController implements Gest
         }
         Message msg = Message.obtain();
         msg.what = 100;
-        msg.obj = "音量" + percent + "%";
+        msg.arg1 = GestureSlideHudView.TYPE_VOLUME;
+        msg.arg2 = percent;
         mHandler.sendMessage(msg);
         mHandler.removeMessages(101);
         mHandler.sendEmptyMessageDelayed(101, 1000);

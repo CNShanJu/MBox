@@ -10,7 +10,7 @@
     android:paddingTop="20dp"
     android:paddingBottom="20dp">
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="0dp"
         android:layout_weight="1"
@@ -40,7 +40,7 @@
                 android:lineSpacingExtra="6dp"
                 android:textColor="@color/text_foreground"/>
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
     <!-- 按钮完全走主题按钮样式 BtnPrimary(底色/文字色/圆角都来自主题),不要再单独写 textColor/cornerRadius -->
     <com.google.android.material.button.MaterialButton

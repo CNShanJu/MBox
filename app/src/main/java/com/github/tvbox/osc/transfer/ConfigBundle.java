@@ -39,9 +39,9 @@ public final class ConfigBundle {
     private static final long MAX_UNPACKED_BYTES = 128L * 1024L * 1024L;
     private static final int MAX_JSON_BYTES = 32 * 1024 * 1024;
     private static final Set<String> CATEGORIES = new LinkedHashSet<>(Arrays.asList(
-            "subscriptions", "live", "themes", "settings", "history"));
+            "subscriptions", "live", "themes", "settings", "purify", "history"));
     private static final List<String> ORDER = Arrays.asList(
-            "subscriptions", "live", "themes", "settings", "history");
+            "subscriptions", "live", "themes", "settings", "purify", "history");
 
     private final Context context;
     private final DataTransferHub hub;

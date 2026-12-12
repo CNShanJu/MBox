@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 直播暂停与滑动提示同样压在视频画面上，使用固定的 15% 白色半透明底。 -->
+<!-- 直播暂停与滑动提示同样压在视频画面上，与其它播放器浮层统一用黑色半透明底（2026-12）。 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android">
     <corners android:radius="@dimen/radius_widget_btn" />
     <solid android:color="@color/player_overlay_bg" />

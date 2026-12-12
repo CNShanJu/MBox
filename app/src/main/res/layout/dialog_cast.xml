@@ -52,7 +52,7 @@
         android:textColor="@color/text_sub_foreground"
         android:textSize="14sp" />
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:id="@+id/scrollCastTargets"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -65,7 +65,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:orientation="vertical" />
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"

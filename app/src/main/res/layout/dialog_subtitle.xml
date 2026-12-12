@@ -6,7 +6,7 @@
     android:clipToPadding="true"
     android:padding="16dp">
 
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:clipToPadding="false"
@@ -250,6 +250,6 @@
 
         </LinearLayout>
 
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
 </FrameLayout>

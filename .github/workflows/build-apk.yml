@@ -1,18 +1,18 @@
 name: Build APK
 
-# 触发方式:
-#   1. push 到 main / master 分支
-#   2. 推送 v 开头的 tag(如 v2.2.0)
-#   3. 手动触发:GitHub 仓库页面 -> Actions -> Build APK -> Run workflow
+# 触发与产物(分支即通道,一条规则):
+#   dev 分支            → debug 包 = 预发布版本(debug 签名,版本名带 -dev,只上传 Actions Artifact,不发 Release)
+#   main / master 分支  → release 包 = 正式版本(正式签名,上传 Actions Artifact)
+#   v* tag(打在 main 上)→ 正式发布(release 包 + GitHub Release + Gitee 镜像附件)
+#   手动触发            → 按所选分支的通道构建
+# PR 校验(单测 + 模块门禁 + assembleDebug)在 verify.yml,这里不重复跑 PR。
 on:
   push:
-    branches: [ "main", "master" ]
+    branches: [ "main", "master", "dev" ]
     tags: [ "v*" ]
-  pull_request:
-    branches: [ "main", "master" ]
   workflow_dispatch:
 
-# 同一分支/PR 同时只保留一个构建,新任务自动取消旧任务
+# 同一分支/tag 同时只保留一个构建,新任务自动取消旧任务
 concurrency:
   group: build-apk-${{ github.ref }}
   cancel-in-progress: true
@@ -22,7 +22,7 @@ permissions:
 
 jobs:
   build:
-    name: Build Release APK
+    name: Build APK (${{ github.ref_name }})
     runs-on: ubuntu-latest
     timeout-minutes: 60
     steps:
@@ -31,6 +31,27 @@ jobs:
         with:
           # 打 tag 时需用完整历史生成 Release Notes(git log 区间)
           fetch-depth: 0
+
+      # 分支即通道:dev = 预发布 debug 包;main/master 与 v* tag = 正式 release 包。
+      # 手动触发时按所选分支判断,规则同上,不另设开关。
+      - name: Resolve build channel
+        id: channel
+        run: |
+          REF="${GITHUB_REF}"
+          if [ "$REF" = "refs/heads/dev" ]; then
+            CHANNEL=dev; VARIANT=debug
+          else
+            CHANNEL=release; VARIANT=release
+          fi
+          echo "channel=$CHANNEL" >> "$GITHUB_OUTPUT"
+          echo "variant=$VARIANT" >> "$GITHUB_OUTPUT"
+          echo "apk_dir=app/build/outputs/apk/$VARIANT" >> "$GITHUB_OUTPUT"
+          echo "artifact=MBox-$CHANNEL-apk" >> "$GITHUB_OUTPUT"
+          if [ "$CHANNEL" = "dev" ]; then
+            # 预发布包版本名标 -dev(app/build.gradle 按此环境变量覆盖 debug 的 versionName)
+            echo "MBOX_BUILD_CHANNEL=dev" >> "$GITHUB_ENV"
+          fi
+          echo "构建通道: $CHANNEL → assemble${VARIANT^}"
 
       # 项目使用 AGP 8.2.2,必须 JDK 17 编译
       - name: Set up JDK 17
@@ -43,9 +64,23 @@ jobs:
       - name: Setup Gradle
         uses: gradle/actions/setup-gradle@v4
 
+      # dev 通道产的是 debug 签名包,签名密钥由 AGP 首次构建时自动生成。
+      # runner 每次都是新机器,不缓存的话每次密钥都不同,同包名(.debug)覆盖安装会签名冲突、必须卸载重装。
+      # 缓存这一份 debug 密钥,让连续的 dev 包签名保持一致(缓存过期时仍需卸载重装一次)。
+      - name: Cache debug keystore (dev channel)
+        if: steps.channel.outputs.variant == 'debug'
+        uses: actions/cache@v4
+        with:
+          path: ~/.android/debug.keystore
+          key: mbox-debug-keystore-v1
+
       # 正式签名经 GitHub Secrets 注入(mbox-release.jks 的 base64 内容 + 口令,
       # 对应 build.gradle 的环境变量读取:KEYSTORE_FILE/KEYSTORE_PASSWORD/KEY_ALIAS/KEY_PASSWORD)。
-      # 非 tag 构建缺密钥时退回 debug 签名供 CI 自测；版本 tag 缺任一密钥则中止发布。
+      # 两条通道都注入:dev 通道虽然产 debug 变体,也用同一把正式密钥签名 ——
+      #   debug 包的包名带 .debug 后缀,与正式包互不覆盖,签名同源换来的是「CI 的 dev 包、本机 AS 装的 debug 包、
+      #   后续 dev 包」三者签名一致,可以直接覆盖升级,不必卸载重装。
+      # 密钥缺失时退回 debug keystore(dev 通道缓存了这份密钥,签名仍然稳定)。
+      # 非 tag 的正式构建缺密钥时退回 debug 签名供 CI 自测；版本 tag 缺任一密钥则中止发布。
       # 仓库内不存放任何正式签名文件(见 .gitignore:*.jks / keystore.properties)。
       - name: Configure release signing (Secrets)
         id: signing
@@ -68,7 +103,7 @@ jobs:
           fi
 
       - name: Require release signing for tag
-        if: startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.signing != 'configured'
+        if: steps.channel.outputs.variant == 'release' && startsWith(github.ref, 'refs/tags/v') && steps.signing.outputs.signing != 'configured'
         run: |
           echo "::error title=正式签名缺失::版本 tag 禁止发布 debug 签名 APK；请配置完整的 KEYSTORE_BASE64、KEYSTORE_PASSWORD、KEY_ALIAS、KEY_PASSWORD。"
           exit 1
@@ -76,30 +111,104 @@ jobs:
       - name: Verify (unit tests + module/red-line gate)
         run: |
           chmod +x gradlew
-          ./gradlew :app:testDebugUnitTest checkModuleDependencies --no-daemon --console=plain
+          set +e
+          ./gradlew :app:testDebugUnitTest checkModuleDependencies --no-daemon --console=plain 2>&1 | tee verify.log
+          RC=${PIPESTATUS[0]}
+          if [ "$RC" != "0" ]; then
+            # 失败原因写成注解(run 页面直接可见),省掉"要登录才能看日志"的排查门槛
+            REASON=$(grep -E "^e: |FAILED|error:|Caused by|> Task .* FAILED" verify.log | head -8 | tr '\n' ' | ' | cut -c1-1200)
+            echo "::error title=Verify 失败::${REASON:-见步骤日志}"
+            tail -40 verify.log
+            exit "$RC"
+          fi
 
-      - name: Build Release APK
+      # dev 通道:预发布 debug 包(debug 签名、独立包名 .debug、版本名 -dev),
+      # 与正式包可共存安装,供测试验证 main 合入前的改动。
+      - name: Build Debug APK (dev 预发布包)
+        if: steps.channel.outputs.variant == 'debug'
+        run: |
+          chmod +x gradlew
+          ./gradlew assembleDebug --no-daemon --console=plain --stacktrace
+
+      # main/master/tag 通道:正式 release 包。
+      # 正式包使用本项目专属包名 com.github.tvbox.osc.mbox 与专属签名
+      # (mbox-release.jks,2025 年新建),不再使用 TVBox 开源圈通用的
+      # com.github.tvbox.osc 包名与公开流传的 TVBoxOSC.jks,
+      # 因此可与设备上其他开源 TVBox 应用共存安装、互不覆盖。
+      - name: Build Release APK (正式包)
+        if: steps.channel.outputs.variant == 'release'
         run: |
           chmod +x gradlew
           ./gradlew assembleRelease --no-daemon --console=plain --stacktrace
-        # 说明:正式包使用本项目专属包名 com.github.tvbox.osc.mbox 与专属签名
-        # (mbox-release.jks,2025 年新建),不再使用 TVBox 开源圈通用的
-        # com.github.tvbox.osc 包名与公开流传的 TVBoxOSC.jks,
-        # 因此可与设备上其他开源 TVBox 应用共存安装、互不覆盖。
 
       - name: Upload APK Artifact
         uses: actions/upload-artifact@v4
         with:
-          name: MBox-release-apk
-          path: app/build/outputs/apk/release/*.apk
+          name: ${{ steps.channel.outputs.artifact }}
+          path: ${{ steps.channel.outputs.apk_dir }}/*.apk
           if-no-files-found: error
+
+      # dev 通道把 debug 包挂到一个固定的预发布 Release(tag `dev`,prerelease=true):
+      # App 的调试版(包名 .debug)检查更新时只认这个 tag,不会拿到正式包(那是另一个包名,装不上)。
+      # 同一个 Release 只保留最新一份 APK 附件,避免每次推送都堆一个新文件。
+      # 预发布 Release 是 App 端唯一的 dev 包下载入口,所以这一步失败要显红(不像 Gitee 镜像可告警跳过)。
+      - name: Publish dev prerelease (debug APK)
+        if: steps.channel.outputs.variant == 'debug' && !startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          API="https://api.github.com/repos/$REPO"
+          TAG=dev
+          AUTH=(-H "Authorization: Bearer $GH_TOKEN" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+
+          APK=$(ls app/build/outputs/apk/debug/*.apk | head -1)
+          NAME=$(basename "$APK")
+          VERSION=$(printf '%s' "$NAME" | sed -n 's/.*_v\(.*\)_debug\.apk$/\1/p')
+          BODY=$(printf 'MBox 预发布版 %s\n\ndev 分支推送自动构建的调试包（%s）。仅供内部测试，不代表正式发布。' \
+                  "$VERSION" "$(git rev-parse --short HEAD)")
+
+          RID=$(curl -sS "${AUTH[@]}" "$API/releases/tags/$TAG" | jq -r '.id // empty')
+          if [ -z "$RID" ]; then
+            RID=$(jq -n --arg tag "$TAG" --arg name "MBox dev 预发布" --arg body "$BODY" \
+                    '{tag_name:$tag,target_commitish:"dev",name:$name,body:$body,prerelease:true,draft:false}' \
+                  | curl -sS -X POST "${AUTH[@]}" -H "Content-Type: application/json" --data-binary @- \
+                          "$API/releases" | jq -r '.id // empty')
+          else
+            jq -n --arg name "MBox dev 预发布" --arg body "$BODY" \
+                    '{name:$name,body:$body,prerelease:true,draft:false}' \
+              | curl -sS -X PATCH "${AUTH[@]}" -H "Content-Type: application/json" --data-binary @- \
+                      "$API/releases/$RID" > /dev/null
+          fi
+          if [ -z "$RID" ]; then
+            echo "::error title=dev 预发布未生成::无法创建或定位 tag ${TAG} 的 Release(确认 workflow 有 contents: write 权限)"
+            exit 1
+          fi
+
+          # 旧附件先删,只留本次的 debug 包
+          for AID in $(curl -sS "${AUTH[@]}" "$API/releases/$RID/assets?per_page=100" \
+                        | jq -r '.[] | select(.name | endswith(".apk")) | .id'); do
+            curl -sS -X DELETE "${AUTH[@]}" "$API/releases/assets/$AID" > /dev/null || true
+          done
+
+          URL=$(curl -sS -X POST "${AUTH[@]}" \
+                  -H "Content-Type: application/vnd.android.package-archive" \
+                  --data-binary "@$APK" \
+                  "https://uploads.github.com/repos/$REPO/releases/$RID/assets?name=$(printf '%s' "$NAME" | jq -sRr @uri)" \
+                | jq -r '.browser_download_url // empty')
+          if [ -z "$URL" ]; then
+            echo "::error title=dev 预发布未挂包::上传 ${NAME} 失败"
+            exit 1
+          fi
+          echo "dev 预发布已更新: $URL"
 
       # 打 tag(v* 触发)时生成 Release 正文并创建 GitHub Release,挂上正式签名 APK。
       # 正文规范(AGENTS §九:禁止照搬 commit):用户可读说明汇总在 doc/release/release-notes.md,
       # 按 `## v<版本号>` 分节;CI 用 scripts/release-notes.js 只取本 tag 那一节贴上去。
       # 取不到时正文只留 dev 围栏(App 更新弹窗会自动剔除围栏内容),绝不把 commit 标题直接给用户看。
       - name: Prepare Release Notes
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.channel.outputs.variant == 'release' && startsWith(github.ref, 'refs/tags/v')
         run: |
           TAG="${GITHUB_REF_NAME}"
           PREV=$(git tag --list 'v*' --sort=-version:refname | sed -n '2p')
@@ -129,7 +238,7 @@ jobs:
           cat RELEASE_NOTES.md
 
       - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.channel.outputs.variant == 'release' && startsWith(github.ref, 'refs/tags/v')
         uses: softprops/action-gh-release@v2
         with:
           name: MBox ${{ github.ref_name }}
@@ -142,7 +251,7 @@ jobs:
       # 未配置、或镜像侧任何一步失败,都只记告警不阻断本次发版——GitHub Release 才是权威产物,
       # App 端下载候选会在镜像拿不到正确体积的包时自动回落到加速代理与直连。
       - name: Sync release APK to Gitee mirror
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: steps.channel.outputs.variant == 'release' && startsWith(github.ref, 'refs/tags/v')
         env:
           # Secrets 名固定 GITEE_MBOX_TOKEN;之所以把环境变量仍叫 GITEE_TOKEN,是让下面整段 shell
           # 保持原样(它全程用 $GITEE_TOKEN),避免为一个改名去动已经跑通的代码。

@@ -12,6 +12,18 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
+    <!-- 起播/切集/兜底重试期间盖住上一集的最后一帧,避免"点了下一集画面还是上一个"的误观感;
+         失败后保留它,让错误文案落在纯黑底上而不是失败流的残影上。
+         不消费触摸:控制器/手势照常可用,盖层只挡画面不挡操作。 -->
+    <View
+        android:id="@+id/play_load_cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:background="@android:color/black"
+        android:clickable="false"
+        android:focusable="false"
+        android:visibility="gone" />
+
     <!-- 加载/失败提示竖排:转圈 → 感叹号 → 文案。
          以前三个视图在 FrameLayout 里各自居中、文案固定 42dp 上边距:两行文案时文字块往上长,
          会顶到感叹号底下(用户口径"提示文字离感叹号太近");改成一条竖排线性布局后,

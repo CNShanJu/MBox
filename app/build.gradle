@@ -28,6 +28,11 @@ if (!cfgDebugVersionName) {
 def cfgAppName = appConfig.getProperty('appName', 'MBox') ?: 'MBox'
 def cfgAppIcon = appConfig.getProperty('appIcon', '@drawable/app_icon') ?: '@drawable/app_icon'
 
+// dev 分支(= 预发布通道)的 CI 构建:debug 包版本名用「当前开发版本 + -dev」,
+// 一眼区分于本机调试包(显示上一版已发布版本,是给检查更新弹窗留的测试钩子)。
+// 由 .github/workflows/build-apk.yml 的 dev 通道注入 MBOX_BUILD_CHANNEL=dev,本机构建不设。
+def isDevChannelBuild = (System.getenv('MBOX_BUILD_CHANNEL') ?: '').trim().equalsIgnoreCase('dev')
+
 
 // ------------------------------------------------------------------
 // 主题与公共资源自持(3.7② 建 :ui-common 模块,后已整体并入 :app):
@@ -66,10 +71,11 @@ android {
 
         // Apk 输出配置
         variant.outputs.all { output ->
-            // debug 包显示上一版已发布版本，允许跨版本号跳跃后继续检测本次 release。
+            // debug 包默认显示上一版已发布版本，允许跨版本号跳跃后继续检测本次 release；
+            // dev 通道(预发布)的构建改用当前开发版本 + -dev，避免预发布包被误当成已发布版本。
             String vn = cfgVersionName
             if (variant.buildType.name == buildTypes.debug.getName()) {
-                vn = cfgDebugVersionName
+                vn = isDevChannelBuild ? cfgVersionName + '-dev' : cfgDebugVersionName
                 output.versionNameOverride = vn
             }
             outputFileName = cfgAppName + '_v' + vn + '_' + variant.buildType.name

@@ -1,0 +1,1913 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MBox Flutter 架构图（详细版）</title>
+<style>
+  :root {
+    color-scheme: light dark;
+    --bg: #f6f7fb;
+    --panel: #ffffff;
+    --fg: #1c2333;
+    --muted: #667085;
+    --border: #d7dce8;
+    --accent: #2f6fed;
+    --l4: #f2f7ff;
+    --l3: #e9f1ff;
+    --l2s: #f5f8fd;
+    --l2d: #eef7f2;
+    --l2p: #fbf7ee;
+    --l2x: #f7f4ff;
+    --l1: #fafbfe;
+    --l0: #eef1f6;
+    --warn: #a15c00;
+    --chip: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #0f131a;
+      --panel: #171c26;
+      --fg: #e6eaf2;
+      --muted: #98a2b3;
+      --border: #2a3345;
+      --accent: #6b9bff;
+      --l4: #121a2a;
+      --l3: #14203a;
+      --l2s: #121924;
+      --l2d: #0f201a;
+      --l2p: #221c10;
+      --l2x: #1d1828;
+      --l1: #10151e;
+      --l0: #0d1118;
+      --warn: #f0b45c;
+      --chip: #1a2130;
+    }
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    background: var(--bg);
+    color: var(--fg);
+    font-family: "Noto Sans SC", system-ui, -apple-system, "Segoe UI", sans-serif;
+  }
+  .wrap { max-width: 1680px; margin: 0 auto; padding: 24px 24px 40px; }
+  header {
+    display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 24px;
+    padding: 4px 4px 16px;
+  }
+  h1 { font-size: 20px; font-weight: 600; margin: 0; letter-spacing: .2px; }
+  .sub { color: var(--muted); font-size: 13px; margin-top: 6px; line-height: 1.6; }
+  .toolbar { margin-left: auto; display: flex; gap: 8px; flex-wrap: wrap; }
+  .toolbar button {
+    appearance: none; border: 1px solid var(--border); background: var(--panel);
+    color: var(--fg); border-radius: 8px; padding: 7px 12px; font-size: 12px; cursor: pointer;
+  }
+  .toolbar button:hover { border-color: var(--accent); }
+  .toolbar button.active { background: var(--accent); border-color: var(--accent); color: #fff; }
+  .canvas {
+    border: 1px solid var(--border); border-radius: 14px; background: var(--panel);
+    overflow: auto; padding: 8px;
+  }
+  svg { display: block; width: 100%; height: auto; min-width: 1100px; }
+  .layer { transition: opacity .18s ease; }
+  .node rect { transition: stroke .15s ease, fill .15s ease; }
+  .node:hover rect { stroke: var(--accent); stroke-width: 1.5; }
+  .node text { pointer-events: none; }
+  .canvas[data-view="control"] .layer:not(.l3):not(.plugin) { opacity: .10; }
+  .canvas[data-view="control"] .edge:not(.e3) { opacity: .10; }
+  .canvas[data-view="data"] .layer:not(.data):not(.l1):not(.l0) { opacity: .10; }
+  .canvas[data-view="data"] .edge:not(.edata) { opacity: .10; }
+  .canvas[data-view="platform"] .layer:not(.platform):not(.l1):not(.l0) { opacity: .10; }
+  .canvas[data-view="platform"] .edge:not(.eplatform) { opacity: .10; }
+  .canvas[data-view="plugin"] .layer:not(.plugin):not(.l1):not(.l0) { opacity: .10; }
+  .canvas[data-view="plugin"] .edge:not(.eplugin) { opacity: .10; }
+  .legend { display: flex; flex-wrap: wrap; gap: 18px; padding: 14px 6px 0; color: var(--muted); font-size: 12px; }
+  .legend i { display: inline-block; width: 26px; height: 0; border-top: 2px solid var(--muted); vertical-align: middle; margin-right: 6px; }
+  .legend i.dash { border-top-style: dashed; }
+  .legend i.dot { border-top-style: dotted; border-top-width: 3px; }
+  .legend i.box { height: 12px; border: 1px dashed var(--warn); vertical-align: -2px; }
+  footer { color: var(--muted); font-size: 12px; padding-top: 14px; line-height: 1.7; }
+  .kbd { border: 1px solid var(--border); border-bottom-width: 2px; border-radius: 4px; padding: 0 5px; font-size: 11px; }
+
+  .node[data-module], .hit { cursor: pointer; }
+  .node[data-module]:focus rect, .node.selected rect { stroke: var(--accent); stroke-width: 2; }
+  .hit:focus { outline: 2px solid var(--accent); outline-offset: -2px; }
+  .hint { margin-left: 10px; color: var(--accent); font-size: 12px; border: 1px solid var(--accent); border-radius: 999px; padding: 2px 8px; }
+  body.detail-open { overflow: hidden; }
+  .scrim { position: fixed; inset: 0; background: rgba(0,0,0,.38); opacity: 0; pointer-events: none; transition: opacity .18s ease; z-index: 30; }
+  .scrim.open { opacity: 1; pointer-events: auto; }
+  .detail { position: fixed; top: 0; right: 0; height: 100vh; width: min(470px, 94vw); background: var(--panel); border-left: 1px solid var(--border); transform: translateX(102%); transition: transform .22s ease; z-index: 40; display: flex; flex-direction: column; }
+  .detail.open { transform: translateX(0); }
+  .detail-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 18px 18px 12px; border-bottom: 1px solid var(--border); }
+  .detail-head h2 { margin: 6px 0 0; font-size: 18px; font-weight: 600; line-height: 1.35; }
+  .layer-chip { display: inline-block; font-size: 11px; color: var(--accent); background: var(--l3); border: 1px solid var(--border); border-radius: 999px; padding: 2px 8px; }
+  .detail-close { appearance: none; border: 1px solid var(--border); background: var(--chip); color: var(--fg); width: 30px; height: 30px; border-radius: 8px; font-size: 18px; line-height: 1; cursor: pointer; }
+  .detail-close:hover { border-color: var(--accent); }
+  .detail-body { overflow: auto; padding: 16px 18px 24px; }
+  .detail-body h3 { font-size: 11px; font-weight: 600; letter-spacing: .08em; color: var(--muted); margin: 18px 0 8px; }
+  .detail-body p { margin: 0; font-size: 13px; line-height: 1.7; }
+  .visual-note { margin-top: 10px; padding: 9px 11px; border: 1px dashed var(--border); border-radius: 8px; background: var(--l1); color: var(--muted); font-size: 11.5px; line-height: 1.65; }
+  .d-summary { font-size: 13.5px; line-height: 1.7; }
+  .chips { display: flex; flex-wrap: wrap; gap: 6px; }
+  .d-chip { font-size: 11.5px; color: var(--fg); background: var(--chip); border: 1px solid var(--border); border-radius: 6px; padding: 3px 7px; }
+  .detail-foot { border-top: 1px solid var(--border); padding: 10px 18px; color: var(--muted); font-size: 11px; }
+
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div>
+      <h1>MBox Flutter 架构图 · 模块与调用方向</h1>
+      <div class="sub">L1 放播放契约与 Media3/mpv 引擎；L2-S 放播放服务（会话/换源/重试）；aurora_ui 独立可复用，MBox 业务组件在 mbox_patterns。<span class="hint">点击任意模块看说明</span></div>
+    </div>
+    <div class="toolbar">
+      <button data-view="all" class="active">全部</button>
+      <button data-view="control">只看中控</button>
+      <button data-view="data">只看数据层</button>
+      <button data-view="plugin">只看插件层</button>
+      <button data-view="platform">只看平台适配</button>
+    </div>
+  </header>
+
+  <div class="canvas" data-view="all">
+    <svg viewBox="0 0 1600 1480" role="img" aria-labelledby="t d">
+      <title id="t">MBox Flutter 分层模块架构</title>
+      <desc id="d">从页面到中控、领域、统一数据管理、平台适配和基础设施的分层图，标出全局调用、页面级调用、端口实现和 Android 专属模块。</desc>
+      <defs>
+        <marker id="arrow" viewBox="0 0 10 10" refX="9" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse">
+          <path d="M2 1L8 5L2 9" fill="none" stroke="context-stroke" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round"/>
+        </marker>
+      </defs>
+
+      <!-- cross-cutting -->
+      <g class="layer cross">
+        <rect x="20" y="70" width="112" height="500" rx="14" fill="var(--l3)" stroke="var(--border)" stroke-width="1"/>
+        <text x="76" y="96" text-anchor="middle" font-size="13" font-weight="600" fill="var(--fg)">UI / 主题</text>
+        <rect x="32" y="112" width="88" height="58" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+        <text x="76" y="134" text-anchor="middle" font-size="11.5" font-weight="600" fill="var(--fg)">aurora_ui</text>
+        <text x="76" y="151" text-anchor="middle" font-size="10" fill="var(--muted)">独立 UI Kit</text>
+        <text x="76" y="165" text-anchor="middle" font-size="10" fill="var(--muted)">可给其他 App</text>
+        <rect x="32" y="180" width="88" height="58" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+        <text x="76" y="202" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--fg)">theme_bridge</text>
+        <text x="76" y="219" text-anchor="middle" font-size="10" fill="var(--muted)">主题映射</text>
+        <rect x="32" y="248" width="88" height="58" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+        <text x="76" y="270" text-anchor="middle" font-size="10.5" font-weight="600" fill="var(--fg)">mbox_patterns</text>
+        <text x="76" y="287" text-anchor="middle" font-size="10" fill="var(--muted)">MBox 业务组件</text>
+        <text x="76" y="340" text-anchor="middle" font-size="10" fill="var(--muted)">aurora_ui 不依赖</text>
+        <text x="76" y="356" text-anchor="middle" font-size="10" fill="var(--muted)">MBox 任何包</text>
+        <rect class="hit" x="32" y="112" width="88" height="58" fill="transparent" pointer-events="all" data-module="aurora_ui" tabindex="0" role="button" aria-label="aurora_ui"/>
+        <rect class="hit" x="32" y="180" width="88" height="58" fill="transparent" pointer-events="all" data-module="theme_bridge" tabindex="0" role="button" aria-label="theme_bridge"/>
+        <rect class="hit" x="32" y="248" width="88" height="58" fill="transparent" pointer-events="all" data-module="mbox_patterns" tabindex="0" role="button" aria-label="mbox_patterns"/>
+      </g>
+      <line class="edge" x1="132" y1="143" x2="156" y2="143" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+      <line class="edge" x1="132" y1="277" x2="156" y2="277" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+
+      <!-- L4 features -->
+      <g class="layer l4">
+        <rect x="160" y="70" width="620" height="220" rx="14" fill="var(--l4)" stroke="var(--border)"/>
+        <text x="176" y="94" font-size="13" font-weight="600" fill="var(--fg)">L4 内容</text>
+        <text x="252" y="94" font-size="11.5" fill="var(--muted)">首页 · 直播 · 片库 · 详情 · 搜索 · 播放器</text>
+        <g class="node" data-module="page_home" tabindex="0" role="button">
+          <rect x="176" y="110" width="190" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="188" y="133" font-size="13" font-weight="600" fill="var(--fg)">home</text>
+          <text x="188" y="152" font-size="11" fill="var(--muted)">推荐 / 继续观看 / 观影数据</text>
+        </g>
+        <g class="node" data-module="page_live" tabindex="0" role="button">
+          <rect x="378" y="110" width="190" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="390" y="133" font-size="13" font-weight="600" fill="var(--fg)">live</text>
+          <text x="390" y="152" font-size="11" fill="var(--muted)">分组 / 频道 / 小窗播放</text>
+        </g>
+        <g class="node" data-module="page_library" tabindex="0" role="button">
+          <rect x="580" y="110" width="190" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="592" y="133" font-size="13" font-weight="600" fill="var(--fg)">library</text>
+          <text x="592" y="152" font-size="11" fill="var(--muted)">片库 / 分类 / 筛选</text>
+        </g>
+        <g class="node" data-module="page_detail" tabindex="0" role="button">
+          <rect x="176" y="178" width="190" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="188" y="201" font-size="13" font-weight="600" fill="var(--fg)">detail</text>
+          <text x="188" y="220" font-size="11" fill="var(--muted)">详情 / 选集 / 换源</text>
+        </g>
+        <g class="node" data-module="page_search" tabindex="0" role="button">
+          <rect x="378" y="178" width="190" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="390" y="201" font-size="13" font-weight="600" fill="var(--fg)">search</text>
+          <text x="390" y="220" font-size="11" fill="var(--muted)">输入 / 多源结果</text>
+        </g>
+        <g class="node" data-module="page_player" tabindex="0" role="button">
+          <rect x="580" y="178" width="190" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="592" y="201" font-size="13" font-weight="600" fill="var(--fg)">player_ui</text>
+          <text x="592" y="220" font-size="11" fill="var(--muted)">HUD / 手势 / 选集</text>
+        </g>
+      </g>
+
+      <g class="layer l4">
+        <rect x="800" y="70" width="320" height="220" rx="14" fill="var(--l4)" stroke="var(--border)"/>
+        <text x="816" y="94" font-size="13" font-weight="600" fill="var(--fg)">L4 资产</text>
+        <g class="node" data-module="page_history" tabindex="0" role="button">
+          <rect x="816" y="110" width="140" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="828" y="133" font-size="13" font-weight="600" fill="var(--fg)">history</text>
+          <text x="828" y="152" font-size="11" fill="var(--muted)">时间轴 / 续播</text>
+        </g>
+        <g class="node" data-module="page_favorites" tabindex="0" role="button">
+          <rect x="966" y="110" width="140" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="978" y="133" font-size="13" font-weight="600" fill="var(--fg)">favorites</text>
+          <text x="978" y="152" font-size="11" fill="var(--muted)">收藏 / 片单</text>
+        </g>
+        <g class="node" data-module="page_downloads" tabindex="0" role="button">
+          <rect x="816" y="178" width="140" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="828" y="201" font-size="13" font-weight="600" fill="var(--fg)">downloads</text>
+          <text x="828" y="220" font-size="11" fill="var(--muted)">队列 / 进度</text>
+        </g>
+        <g class="node" data-module="page_local" tabindex="0" role="button">
+          <rect x="966" y="178" width="140" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="978" y="201" font-size="13" font-weight="600" fill="var(--fg)">local_media</text>
+          <text x="978" y="220" font-size="11" fill="var(--muted)">本地视频</text>
+        </g>
+      </g>
+
+      <g class="layer l4">
+        <rect x="1140" y="70" width="420" height="220" rx="14" fill="var(--l4)" stroke="var(--border)"/>
+        <text x="1156" y="94" font-size="13" font-weight="600" fill="var(--fg)">L4 系统</text>
+        <g class="node" data-module="page_sources" tabindex="0" role="button">
+          <rect x="1156" y="110" width="126" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1168" y="133" font-size="12.5" font-weight="600" fill="var(--fg)">sources</text>
+          <text x="1168" y="152" font-size="10.5" fill="var(--muted)">源管理</text>
+        </g>
+        <g class="node" data-module="page_settings" tabindex="0" role="button">
+          <rect x="1292" y="110" width="126" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1304" y="133" font-size="12.5" font-weight="600" fill="var(--fg)">settings</text>
+          <text x="1304" y="152" font-size="10.5" fill="var(--muted)">设置</text>
+        </g>
+        <g class="node" data-module="page_theme_editor" tabindex="0" role="button">
+          <rect x="1428" y="110" width="126" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1440" y="133" font-size="12.5" font-weight="600" fill="var(--fg)">theme_editor</text>
+          <text x="1440" y="152" font-size="10.5" fill="var(--muted)">主题编辑</text>
+        </g>
+        <g class="node" data-module="page_stats" tabindex="0" role="button">
+          <rect x="1156" y="178" width="126" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1168" y="201" font-size="12.5" font-weight="600" fill="var(--fg)">stats</text>
+          <text x="1168" y="220" font-size="10.5" fill="var(--muted)">观影数据</text>
+        </g>
+        <g class="node" data-module="page_logs" tabindex="0" role="button">
+          <rect x="1292" y="178" width="126" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1304" y="201" font-size="12.5" font-weight="600" fill="var(--fg)">logs</text>
+          <text x="1304" y="220" font-size="10.5" fill="var(--muted)">日志</text>
+        </g>
+        <g class="node" data-module="page_onboarding" tabindex="0" role="button">
+          <rect x="1428" y="178" width="126" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1440" y="201" font-size="12.5" font-weight="600" fill="var(--fg)">onboarding</text>
+          <text x="1440" y="220" font-size="10.5" fill="var(--muted)">引导</text>
+        </g>
+      </g>
+
+      <!-- features -> control -->
+      <line class="edge e3 eflow" x1="860" y1="290" x2="860" y2="326" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arrow)"/>
+      <text x="872" y="312" font-size="11.5" fill="var(--accent)">全局读 / 全局写</text>
+
+      <!-- features -> domain bypass -->
+      <path class="edge eflow" d="M1520 290 L1580 290 L1580 610 L1000 610 L1000 618" fill="none" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="6 5" marker-end="url(#arrow)"/>
+      <text x="1170" y="600" text-anchor="middle" font-size="11.5" fill="var(--muted)">页面级调用（允许，但不写全局）</text>
+
+      <!-- L3 control -->
+      <g class="layer l3">
+        <rect x="160" y="330" width="1400" height="230" rx="16" fill="var(--l3)" stroke="var(--accent)" stroke-width="1.2"/>
+        <text x="176" y="356" font-size="14" font-weight="600" fill="var(--fg)">L3 mbox_control 中控层</text>
+        <text x="176" y="375" font-size="11.5" fill="var(--muted)">全局资产唯一入口 · 跨域编排 · 不持有页面状态 · 不碰 Widget</text>
+
+        <g class="node" data-module="app_kernel" tabindex="0" role="button">
+          <rect x="176" y="388" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="190" y="418" font-size="13" font-weight="600" fill="var(--fg)">AppKernel</text>
+          <text x="300" y="418" font-size="11.5" fill="var(--muted)">启动阶段 · 就绪门禁 · 内部重启</text>
+        </g>
+        <g class="node" data-module="config_center" tabindex="0" role="button">
+          <rect x="638" y="388" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="652" y="418" font-size="13" font-weight="600" fill="var(--fg)">ConfigCenter</text>
+          <text x="776" y="418" font-size="11.5" fill="var(--muted)">配置唯一写入口</text>
+        </g>
+        <g class="node" data-module="info_center" tabindex="0" role="button">
+          <rect x="1100" y="388" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1114" y="418" font-size="13" font-weight="600" fill="var(--fg)">InfoCenter</text>
+          <text x="1210" y="418" font-size="11.5" fill="var(--muted)">全局信息只读投影</text>
+        </g>
+        <g class="node" data-module="operation_center" tabindex="0" role="button">
+          <rect x="176" y="444" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="190" y="474" font-size="13" font-weight="600" fill="var(--fg)">OperationCenter</text>
+          <text x="330" y="474" font-size="11.5" fill="var(--muted)">长任务 · 互斥 · 进度 · 取消 · 审计</text>
+        </g>
+        <g class="node" data-module="backup_center" tabindex="0" role="button">
+          <rect x="638" y="444" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="652" y="474" font-size="13" font-weight="600" fill="var(--fg)">BackupCenter</text>
+          <text x="770" y="474" font-size="11.5" fill="var(--muted)">8 域 · 快照 · 回滚</text>
+        </g>
+        <g class="node" data-module="theme_center" tabindex="0" role="button">
+          <rect x="1100" y="444" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1114" y="474" font-size="13" font-weight="600" fill="var(--fg)">ThemeCenter</text>
+          <text x="1222" y="474" font-size="11.5" fill="var(--muted)">主题生效 · 背景 · 草稿</text>
+        </g>
+        <g class="node" data-module="session_center" tabindex="0" role="button">
+          <rect x="176" y="500" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="190" y="530" font-size="13" font-weight="600" fill="var(--fg)">SessionCenter</text>
+          <text x="310" y="530" font-size="11.5" fill="var(--muted)">启动来源 · 开屏 · 深链 · 会话注册</text>
+        </g>
+        <g class="node" data-module="diagnostics_center" tabindex="0" role="button">
+          <rect x="638" y="500" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="652" y="530" font-size="13" font-weight="600" fill="var(--fg)">DiagnosticsCenter</text>
+          <text x="796" y="530" font-size="11.5" fill="var(--muted)">日志 · 崩溃 · 自检</text>
+        </g>
+        <g class="node" data-module="update_center" tabindex="0" role="button">
+          <rect x="1100" y="500" width="450" height="50" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1114" y="530" font-size="13" font-weight="600" fill="var(--fg)">UpdateCenter</text>
+          <text x="1226" y="530" font-size="11.5" fill="var(--muted)">检查 · 下载 · 安装编排</text>
+        </g>
+      </g>
+
+      <!-- control -> domain -->
+      <line class="edge e3 eflow" x1="500" y1="560" x2="500" y2="618" stroke="var(--accent)" stroke-width="1.8" marker-end="url(#arrow)"/>
+      <text x="512" y="592" font-size="11.5" fill="var(--accent)">领域契约</text>
+      <!-- control -> plugin -->
+      <line class="edge e3 eplugin" x1="1400" y1="560" x2="1400" y2="618" stroke="var(--accent)" stroke-width="1.6" stroke-dasharray="5 4" marker-end="url(#arrow)"/>
+      <text x="1412" y="592" font-size="11.5" fill="var(--accent)">安装 / 更新编排</text>
+
+      <!-- L2-S domain -->
+      <g class="layer l2s domain">
+        <rect x="160" y="620" width="880" height="180" rx="14" fill="var(--l2s)" stroke="var(--border)"/>
+        <text x="176" y="644" font-size="13" font-weight="600" fill="var(--fg)">L2-S 领域服务</text>
+        <text x="290" y="644" font-size="11.5" fill="var(--muted)">契约 + 实现同包，只暴露接口与事件</text>
+        <g class="node" data-module="mbox_source" tabindex="0" role="button">
+          <rect x="176" y="660" width="280" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="190" y="683" font-size="13" font-weight="600" fill="var(--fg)">mbox_source</text>
+          <text x="190" y="702" font-size="11" fill="var(--muted)">源配置 · 驱动 · 聚合搜索 · 净化</text>
+        </g>
+        <g class="node" data-module="mbox_playback" tabindex="0" role="button">
+          <rect x="468" y="660" width="280" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="482" y="683" font-size="13" font-weight="600" fill="var(--fg)">mbox_playback</text>
+          <text x="482" y="702" font-size="11" fill="var(--muted)">播放服务 · 会话/解析/换源/重试</text>
+        </g>
+        <g class="node" data-module="mbox_download" tabindex="0" role="button">
+          <rect x="760" y="660" width="280" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="774" y="683" font-size="13" font-weight="600" fill="var(--fg)">mbox_download</text>
+          <text x="774" y="702" font-size="11" fill="var(--muted)">队列 · HLS · 断点 · 重封装</text>
+        </g>
+        <g class="node" data-module="mbox_transfer" tabindex="0" role="button">
+          <rect x="176" y="724" width="280" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="190" y="747" font-size="13" font-weight="600" fill="var(--fg)">mbox_transfer</text>
+          <text x="190" y="766" font-size="11" fill="var(--muted)">ZIP · 导入导出 · LAN 协议</text>
+        </g>
+        <g class="node" data-module="mbox_cast" tabindex="0" role="button">
+          <rect x="468" y="724" width="280" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="482" y="747" font-size="13" font-weight="600" fill="var(--fg)">mbox_cast</text>
+          <text x="482" y="766" font-size="11" fill="var(--muted)">DLNA 发现 / 控制 / 中继</text>
+        </g>
+        <g class="node" data-module="mbox_live" tabindex="0" role="button">
+          <rect x="760" y="724" width="280" height="56" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="774" y="747" font-size="13" font-weight="600" fill="var(--fg)">mbox_live</text>
+          <text x="774" y="766" font-size="11" fill="var(--muted)">直播源 · 频道 · 分组</text>
+        </g>
+      </g>
+
+      <!-- L2-X plugin -->
+      <g class="layer plugin">
+        <rect x="1060" y="620" width="500" height="190" rx="14" fill="var(--l2x)" stroke="var(--border)"/>
+        <text x="1076" y="642" font-size="13" font-weight="600" fill="var(--fg)">L2-X 插件层（可选）</text>
+        <text x="1076" y="659" font-size="10.5" fill="var(--muted)">核心域只认扩展点 · 契约在 extension_api</text>
+        <g class="node" data-module="plugin_manager" tabindex="0" role="button">
+          <rect x="1074" y="672" width="472" height="28" rx="7" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1086" y="691" font-size="12" font-weight="600" fill="var(--fg)">PluginManager</text>
+          <text x="1216" y="691" font-size="10.5" fill="var(--muted)">安装 · 启用 · 更新 · 卸载</text>
+        </g>
+        <g class="node" data-module="plugin_runtime" tabindex="0" role="button">
+          <rect x="1074" y="706" width="472" height="28" rx="7" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1086" y="725" font-size="12" font-weight="600" fill="var(--fg)">Runtime</text>
+          <text x="1160" y="725" font-size="10.5" fill="var(--muted)">pack · JS 沙箱 · Python（Android 宿主）</text>
+        </g>
+        <g class="node" data-module="plugin_market" tabindex="0" role="button">
+          <rect x="1074" y="740" width="472" height="28" rx="7" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1086" y="759" font-size="12" font-weight="600" fill="var(--fg)">Marketplace</text>
+          <text x="1198" y="759" font-size="10.5" fill="var(--muted)">索引 · 验签 · 下载 · 版本</text>
+        </g>
+        <g class="node" data-module="plugin_registry" tabindex="0" role="button">
+          <rect x="1074" y="774" width="472" height="28" rx="7" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1086" y="793" font-size="12" font-weight="600" fill="var(--fg)">Extension Registry</text>
+          <text x="1228" y="793" font-size="10.5" fill="var(--muted)">扩展点注册 / 反注册 / 查询</text>
+        </g>
+      </g>
+      <line class="edge eplugin" x1="1060" y1="720" x2="1042" y2="720" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+      <line class="edge eplugin" x1="1300" y1="810" x2="1300" y2="838" stroke="var(--muted)" stroke-width="1.3" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+      <text x="1312" y="830" font-size="10.5" fill="var(--muted)">插件数据 / 授权</text>
+
+      <!-- domain -> data -->
+      <line class="edge edata eflow" x1="500" y1="800" x2="500" y2="838" stroke="var(--accent)" stroke-width="1.6" marker-end="url(#arrow)"/>
+      <text x="512" y="822" font-size="11.5" fill="var(--accent)">Repository / Store</text>
+
+      <!-- L2-D data -->
+      <g class="layer data">
+        <rect x="160" y="840" width="1400" height="190" rx="14" fill="var(--l2d)" stroke="var(--accent)" stroke-width="1.2"/>
+        <text x="176" y="866" font-size="14" font-weight="600" fill="var(--fg)">L2-D mbox_data 统一数据管理层</text>
+        <text x="176" y="885" font-size="11.5" fill="var(--muted)">所有持久化访问的唯一入口 · 对外只导出 contracts/ · 实现 ConfigStore/BackupStore 端口 · 唯一允许碰 drift / core_storage 的一层</text>
+        <g class="node" data-module="data_contracts" tabindex="0" role="button">
+          <rect x="176" y="898" width="256" height="88" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="190" y="922" font-size="12.5" font-weight="600" fill="var(--fg)">contracts/</text>
+          <text x="190" y="944" font-size="11" fill="var(--muted)">Repository · Store</text>
+          <text x="190" y="964" font-size="11" fill="var(--muted)">UnitOfWork · DTO</text>
+        </g>
+        <g class="node" data-module="data_schema" tabindex="0" role="button">
+          <rect x="452" y="898" width="256" height="88" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="466" y="922" font-size="12.5" font-weight="600" fill="var(--fg)">schema / migrations</text>
+          <text x="466" y="944" font-size="11" fill="var(--muted)">drift 表 · 索引</text>
+          <text x="466" y="964" font-size="11" fill="var(--muted)">v1..vN · 旧 Room 映射</text>
+        </g>
+        <g class="node" data-module="data_impl" tabindex="0" role="button">
+          <rect x="728" y="898" width="256" height="88" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="742" y="922" font-size="12.5" font-weight="600" fill="var(--fg)">impl/（internal）</text>
+          <text x="742" y="944" font-size="11" fill="var(--muted)">History / Favorite</text>
+          <text x="742" y="964" font-size="11" fill="var(--muted)">Download / Local / Search</text>
+        </g>
+        <g class="node" data-module="data_query" tabindex="0" role="button">
+          <rect x="1004" y="898" width="256" height="88" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1018" y="922" font-size="12.5" font-weight="600" fill="var(--fg)">query / cache</text>
+          <text x="1018" y="944" font-size="11" fill="var(--muted)">分组 · 筛选 · 统计</text>
+          <text x="1018" y="964" font-size="11" fill="var(--muted)">缓存失效 · 保留淘汰</text>
+        </g>
+        <g class="node" data-module="data_backup" tabindex="0" role="button">
+          <rect x="1280" y="898" width="256" height="88" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1294" y="922" font-size="12.5" font-weight="600" fill="var(--fg)">backup / integrity</text>
+          <text x="1294" y="944" font-size="11" fill="var(--muted)">8 域 export/import</text>
+          <text x="1294" y="964" font-size="11" fill="var(--muted)">校验 · 去重 · 核对</text>
+        </g>
+        <text x="176" y="1012" font-size="10.5" fill="var(--muted)">feature / control / 领域只依赖 contracts；impl 不导出；禁止在 UI 拼 SQL、直接开表、直接读文件。</text>
+      </g>
+
+      <!-- data -> platform (port implementation) -->
+      <line class="edge edata" x1="760" y1="1068" x2="760" y2="1032" stroke="var(--muted)" stroke-width="1.4" stroke-dasharray="4 4" marker-end="url(#arrow)"/>
+      <text x="772" y="1054" font-size="10.5" fill="var(--muted)">platform 实现端口</text>
+
+      <!-- L2-P platform -->
+      <g class="layer platform">
+        <rect x="700" y="1070" width="860" height="80" rx="14" fill="var(--l2p)" stroke="var(--border)"/>
+        <text x="716" y="1094" font-size="13" font-weight="600" fill="var(--fg)">L2-P 平台适配</text>
+        <g class="node" data-module="platform" tabindex="0" role="button">
+          <rect x="716" y="1102" width="400" height="44" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="730" y="1120" font-size="12" font-weight="600" fill="var(--fg)">platform</text>
+          <text x="730" y="1137" font-size="10.5" fill="var(--muted)">channel · 文件 · 通知 · PiP · 安全存储</text>
+        </g>
+        <g class="node" data-module="source_host" tabindex="0" role="button">
+          <rect x="1130" y="1102" width="414" height="44" rx="9" fill="var(--chip)" stroke="var(--warn)" stroke-dasharray="5 4"/>
+          <text x="1144" y="1120" font-size="12" font-weight="600" fill="var(--warn)">android_source_host</text>
+          <text x="1144" y="1137" font-size="10.5" fill="var(--warn)">独立进程 · Jar/Py/嗅探 · Android only</text>
+        </g>
+      </g>
+
+      <!-- data -> L1 -->
+      <line class="edge edata eflow" x1="300" y1="1030" x2="300" y2="1188" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arrow)"/>
+      <text x="312" y="1108" font-size="11" fill="var(--muted)">core_storage</text>
+      <!-- platform -> L1 -->
+      <line class="edge eplatform" x1="1100" y1="1150" x2="1100" y2="1188" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arrow)"/>
+      <text x="1112" y="1174" font-size="11" fill="var(--muted)">平台能力</text>
+
+      <!-- L1 -->
+      <g class="layer l1">
+        <rect x="160" y="1190" width="1400" height="160" rx="14" fill="var(--l1)" stroke="var(--border)"/>
+        <text x="176" y="1214" font-size="13" font-weight="600" fill="var(--fg)">L1 基础设施</text>
+        <g class="node" data-module="core_network" tabindex="0" role="button">
+          <rect x="300" y="1222" width="380" height="46" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="314" y="1242" font-size="12.5" font-weight="600" fill="var(--fg)">core_network</text>
+          <text x="314" y="1260" font-size="10.5" fill="var(--muted)">Dio · 拦截器 · UA/Referer · 证书 · DoH</text>
+        </g>
+        <g class="node" data-module="core_storage" tabindex="0" role="button">
+          <rect x="720" y="1222" width="380" height="46" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="734" y="1242" font-size="12.5" font-weight="600" fill="var(--fg)">core_storage</text>
+          <text x="734" y="1260" font-size="10.5" fill="var(--muted)">SQLite · 路径 · 原子写 · 空间</text>
+        </g>
+        <g class="node" data-module="log" tabindex="0" role="button">
+          <rect x="1140" y="1222" width="380" height="46" rx="9" fill="var(--chip)" stroke="var(--border)"/>
+          <text x="1154" y="1242" font-size="12.5" font-weight="600" fill="var(--fg)">log</text>
+          <text x="1154" y="1260" font-size="10.5" fill="var(--muted)">SQLite/文件 Sink · logcat</text>
+        </g>
+
+        <g class="node" data-module="playback_api" tabindex="0" role="button">
+          <rect x="300" y="1280" width="380" height="46" rx="9" fill="var(--chip)" stroke="var(--accent)" stroke-width="1.2"/>
+          <text x="314" y="1300" font-size="12.5" font-weight="600" fill="var(--fg)">mbox_playback_api</text>
+          <text x="314" y="1316" font-size="10.5" fill="var(--muted)">PlayerKernel · MediaRequest · EngineFactory</text>
+        </g>
+        <g class="node" data-module="media3" tabindex="0" role="button">
+          <rect x="720" y="1280" width="380" height="46" rx="9" fill="var(--chip)" stroke="var(--accent)" stroke-width="1.2"/>
+          <text x="734" y="1300" font-size="12.5" font-weight="600" fill="var(--fg)">media3_engine</text>
+          <text x="734" y="1316" font-size="10.5" fill="var(--muted)">Media3 · Android · Texture / PiP</text>
+        </g>
+        <g class="node" data-module="mpv" tabindex="0" role="button">
+          <rect x="1140" y="1280" width="380" height="46" rx="9" fill="var(--chip)" stroke="var(--accent)" stroke-width="1.2"/>
+          <text x="1154" y="1300" font-size="12.5" font-weight="600" fill="var(--fg)">mpv_engine / system</text>
+          <text x="1154" y="1316" font-size="10.5" fill="var(--muted)">media_kit-libmpv · Windows · fallback</text>
+        </g>
+        <text x="176" y="1340" font-size="10.5" fill="var(--muted)">播放引擎只实现 PlayerKernel；会话/解析/换源/重试在 L2-S mbox_playback，不在引擎里。</text>
+      </g>
+
+      <line class="edge eflow" x1="860" y1="1350" x2="860" y2="1388" stroke="var(--muted)" stroke-width="1.4" marker-end="url(#arrow)"/>
+
+      <!-- L0 -->
+      <g class="layer l0">
+        <rect x="160" y="1390" width="1400" height="64" rx="14" fill="var(--l0)" stroke="var(--border)"/>
+        <text x="176" y="1417" font-size="13" font-weight="600" fill="var(--fg)">L0 mbox_core</text>
+        <text x="290" y="1417" font-size="11.5" fill="var(--muted)">模型 · Result / AppFailure · 端口 · Clock · ID · 算法工具 · 不依赖 Flutter</text>
+        <text x="176" y="1438" font-size="11" fill="var(--muted)">所有层的最终依赖；不允许出现任何具体实现、网络、存储或 UI 类型</text>
+        <rect class="hit" x="160" y="1390" width="1400" height="64" fill="transparent" pointer-events="all" data-module="core" tabindex="0" role="button" aria-label="mbox_core"/>
+      </g>
+    </svg>
+  </div>
+
+  <div class="legend">
+    <span><i></i>直接调用 / 依赖</span>
+    <span><i class="dash"></i>页面级允许 / 横切依赖 / 端口倒置</span>
+    <span><i class="dot"></i>端口实现</span>
+    <span><i class="box"></i>平台专属（Android only）</span>
+    <span><span class="kbd">只看数据层</span> 观察 contracts → impl → SQLite</span>
+    <span><span class="kbd">只看插件层</span> 观察扩展点/运行时/市场</span>
+    <span><span class="kbd">只看中控</span> 观察全局治理层</span>
+  </div>
+
+  <footer>
+    读图顺序：① 页面只拥有本屏状态；② 全局配置/备份/主题/长任务走 L3；③ 页面级取详情、起播可直接走 L2-S 契约；
+    ④ 领域通过 L2-D 的 contracts 落数据，L2-D 是唯一碰 SQLite/文件的一层；⑤ 插件只认 L2-X 的扩展点，核心域不认识插件；⑥ Media3/mpv 是 L1 引擎，播放服务在 L2-S；⑦ 平台差异只在 L2-P；⑧ 所有层最终只依赖 L0。
+  </footer>
+</div>
+
+
+<div class="scrim" id="scrim"></div>
+<aside class="detail" id="detail" role="dialog" aria-modal="true" aria-labelledby="d-title" aria-hidden="true">
+  <div class="detail-head">
+    <div>
+      <span class="layer-chip" id="d-layer"></span>
+      <h2 id="d-title"></h2>
+    </div>
+    <button class="detail-close" id="d-close" aria-label="关闭">×</button>
+  </div>
+  <div class="detail-body">
+    <p class="d-summary" id="d-summary"></p>
+    <p class="visual-note">视觉基线：沿用现有 App 的主题与组件样式。<br>《新版设计参考》是功能与信息结构探索稿，不是当前视觉，也不作为 Flutter 的界面验收依据。</p>
+    <section><h3>页面 / 场景</h3><div class="chips" id="d-pages"></div></section>
+    <section><h3>谁用它</h3><div class="chips" id="d-usedby"></div></section>
+    <section><h3>依赖 / 调用</h3><div class="chips" id="d-calls"></div></section>
+    <section><h3>为什么这样设计</h3><p id="d-why"></p></section>
+    <section><h3>关键契约</h3><div class="chips" id="d-contracts"></div></section>
+    <section><h3>不做什么</h3><p id="d-not"></p></section>
+    <section><h3>一条真实链路</h3><p id="d-flow"></p></section>
+  </div>
+  <div class="detail-foot">点击其他模块继续查看 · Esc 关闭</div>
+</aside>
+
+<script>
+  const canvas = document.querySelector('.canvas');
+  document.querySelectorAll('[data-view]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.querySelectorAll('[data-view]').forEach(function (b) { b.classList.remove('active'); });
+      btn.classList.add('active');
+      canvas.dataset.view = btn.dataset.view;
+    });
+  });
+</script>
+
+<script>
+const DETAILS = {
+ "aurora_ui": {
+  "title": "aurora_ui",
+  "layer": "外部 · 可复用 UI Kit",
+  "summary": "通用自建设计系统：tokens、按钮/输入/导航/浮层/反馈/表格等组件，不依赖 MBox。",
+  "pages": [
+   "所有页面（经 mbox_patterns / features）"
+  ],
+  "usedBy": [
+   "mbox_patterns",
+   "features/*"
+  ],
+  "calls": [
+   "Flutter widgets / CustomPaint",
+   "AuroraThemeData"
+  ],
+  "why": "把通用控件与 MBox 业务拆开，其他 App 可直接复用；不被 MBox 主题 JSON、资源、业务模型绑死。",
+  "contracts": [
+   "AuroraThemeData",
+   "AButton",
+   "ATextField",
+   "ADialog",
+   "ADataTable"
+  ],
+  "not": "不 import 任何 mbox_* 包；不读 MBox 配置；不含业务文案/资源。",
+  "flow": "其他 App 引入 aurora_ui → 提供自己的 AuroraThemeData → 直接使用组件"
+ },
+ "theme_bridge": {
+  "title": "mbox_theme_bridge",
+  "layer": "横切 · 主题适配",
+  "summary": "把 MBox 现有 12 色 + 9 圆角 + 字体/间距映射成 AuroraThemeData。",
+  "pages": [
+   "主题切换",
+   "设置-主题",
+   "主题编辑器"
+  ],
+  "usedBy": [
+   "apps/bootstrap",
+   "ThemeCenter"
+  ],
+  "calls": [
+   "mbox_theme",
+   "aurora_ui"
+  ],
+  "why": "保留存量主题 JSON 和用户主题，同时让 aurora_ui 不认识 MBox。",
+  "contracts": [
+   "ThemePalette → AuroraThemeData"
+  ],
+  "not": "不做主题编辑、不做颜色派生（派生仍在 mbox_theme）。",
+  "flow": "ThemeCenter 解析 ThemePalette → bridge 生成 AuroraThemeData → 组件树重绘"
+ },
+ "mbox_patterns": {
+  "title": "mbox_patterns",
+  "layer": "L4 · MBox 业务组件",
+  "summary": "用 aurora_ui 拼出的 MBox 业务组件：海报卡、Hero、统计卡、历史卡、剧集网格、播放 HUD。",
+  "pages": [
+   "首页",
+   "历史",
+   "收藏",
+   "详情",
+   "播放器"
+  ],
+  "usedBy": [
+   "features/*"
+  ],
+  "calls": [
+   "aurora_ui",
+   "mbox_theme_bridge"
+  ],
+  "why": "业务组件与通用控件分层：换 App 只换 patterns，不复制整套 UI Kit。",
+  "contracts": [
+   "MPosterCard",
+   "MStatTile",
+   "MHistoryCard",
+   "MPlayerHud"
+  ],
+  "not": "不读 Repository/Config、不发网络请求；不写死颜色/字号。",
+  "flow": "页面 Controller → ViewModel → mbox_patterns 组件 → aurora_ui 渲染"
+ },
+ "core": {
+  "title": "mbox_core",
+  "layer": "L0 · 核心",
+  "summary": "纯模型、Result/AppFailure、端口接口、Clock/ID、算法工具；所有层最终只依赖它。",
+  "pages": [
+   "无直接页面",
+   "全局基础"
+  ],
+  "usedBy": [
+   "所有包"
+  ],
+  "calls": [
+   "Dart SDK（不依赖 Flutter）"
+  ],
+  "why": "把领域模型与端口放最底层，避免上层互相认识；可纯 Dart 单测。",
+  "contracts": [
+   "Result<T>",
+   "AppFailure",
+   "Clock",
+   "DeviceInfo",
+   "SpaceInfo"
+  ],
+  "not": "不允许出现具体网络/存储/UI/Media3 类型。",
+  "flow": "任何模块返回 Result → 上层决定重试/提示，不抛裸异常"
+ },
+ "page_home": {
+  "title": "home 首页",
+  "layer": "L4 · 内容",
+  "summary": "首屏：Hero（继续观看/今日推荐）+ 观影数据 + 继续观看 + 今日热门 + 分类横区。",
+  "pages": [
+   "首页"
+  ],
+  "usedBy": [
+   "路由 /",
+   "MainShell"
+  ],
+  "calls": [
+   "HomeController",
+   "HistoryRepository",
+   "StatsQuery",
+   "SourceRepository"
+  ],
+  "why": "先给“接着看”和“看了多久”，再给推荐；统计本地算，不等网络。",
+  "contracts": [
+   "HomeState",
+   "StatsSnapshot",
+   "ContinueWatchingItem"
+  ],
+  "not": "不直接读 DB/网络；不缓存业务实体。",
+  "flow": "启动 → 首帧 → 本地历史/统计 → 推荐请求 → 分区渲染"
+ },
+ "page_live": {
+  "title": "live 直播",
+  "layer": "L4 · 内容",
+  "summary": "直播分组、频道列表、当前节目、小窗/全屏播放与换台。",
+  "pages": [
+   "直播"
+  ],
+  "usedBy": [
+   "路由 /live"
+  ],
+  "calls": [
+   "LiveService",
+   "PlaybackService",
+   "PlayerHud"
+  ],
+  "why": "直播是“频道浏览 + 快速起播”，与点播详情/选集的交互模型不同。",
+  "contracts": [
+   "LiveGroup",
+   "LiveChannel",
+   "LiveState"
+  ],
+  "not": "不参与点播多源搜索；不直接解析 m3u。",
+  "flow": "进入直播 → 分组/频道 → 起播 → 上下滑换台"
+ },
+ "page_library": {
+  "title": "library 片库",
+  "layer": "L4 · 内容",
+  "summary": "分类、筛选 chip、排序、瀑布网格、触底加载。",
+  "pages": [
+   "片库"
+  ],
+  "usedBy": [
+   "路由 /library",
+   "首页“全部”"
+  ],
+  "calls": [
+   "SourceRepository",
+   "LibraryController"
+  ],
+  "why": "把“分类浏览”从首页拆出来，首页只保留推荐与继续观看。",
+  "contracts": [
+   "LibraryFilter",
+   "CategoryPage"
+  ],
+  "not": "不直接调具体爬虫；筛选条件变化要重置分页。",
+  "flow": "选分类 → 拉第一页 → 触底 → 每源/每分类翻页"
+ },
+ "page_detail": {
+  "title": "detail 详情",
+  "layer": "L4 · 内容",
+  "summary": "播放窗、评分/年份/类型、简介、收藏/下载/分享、换源条、线路与选集。",
+  "pages": [
+   "详情"
+  ],
+  "usedBy": [
+   "首页/搜索/历史/收藏"
+  ],
+  "calls": [
+   "DetailController",
+   "SourceRepository",
+   "FavoriteRepository",
+   "DownloadFacade",
+   "PlaybackService"
+  ],
+  "why": "详情是“决策页”：先看信息，再选集/换源/下载；播放窗常驻不打断。",
+  "contracts": [
+   "DetailState",
+   "EpisodeSelection",
+   "SourceSwitchState"
+  ],
+  "not": "不直接持有 Spider/ExoPlayer/DAO；不把四套 epoch 塞进页面。",
+  "flow": "点卡片 → 详情 → 选线路/集 → 起播 → 收藏/下载"
+ },
+ "page_search": {
+  "title": "search 搜索",
+  "layer": "L4 · 内容",
+  "summary": "搜索输入、热搜、历史、联想、多源结果按源分组。",
+  "pages": [
+   "搜索",
+   "搜索结果"
+  ],
+  "usedBy": [
+   "首页搜索框"
+  ],
+  "calls": [
+   "SearchController",
+   "SearchAggregator"
+  ],
+  "why": "多源搜索是核心能力：4 并发两波、按源分组、不按片名去重。",
+  "contracts": [
+   "SearchQuery",
+   "SourceSearchEvent"
+  ],
+  "not": "直播源不参与搜索；慢源不阻塞其他源。",
+  "flow": "输入防抖 → 联想 → 搜索 → 源分组追加 → 每源翻页"
+ },
+ "page_player": {
+  "title": "player_ui 播放器",
+  "layer": "L4 · 内容",
+  "summary": "自绘 HUD、手势、锁定、倍速、字幕/音轨、选集抽屉、横屏/PC 全屏。",
+  "pages": [
+   "播放器"
+  ],
+  "usedBy": [
+   "详情起播",
+   "历史续播",
+   "直播"
+  ],
+  "calls": [
+   "PlaybackService",
+   "PlaybackSessions",
+   "mbox_patterns"
+  ],
+  "why": "播放控制与具体引擎解耦；UI 只订阅会话状态，不 import Media3。",
+  "contracts": [
+   "PlayerHudState",
+   "GestureAction",
+   "EpisodePicker"
+  ],
+  "not": "不直接 open Media3/mpv；不做地址解析/换源。",
+  "flow": "起播 → PlaybackService → 事件流 → HUD 更新 → 5s 心跳"
+ },
+ "page_history": {
+  "title": "history 观看历史",
+  "layer": "L4 · 资产",
+  "summary": "继续观看、时间轴分组、筛选、网格/列表/PC 表格、多选删除。",
+  "pages": [
+   "观看历史"
+  ],
+  "usedBy": [
+   "我的/设置",
+   "首页继续观看"
+  ],
+  "calls": [
+   "HistoryController",
+   "HistoryRepository",
+   "StatsQuery"
+  ],
+  "why": "历史要一眼看懂“第几集、剩多久、哪个源”，并能批量清理。",
+  "contracts": [
+   "HistoryItem",
+   "HistoryFilter",
+   "HistoryGroup"
+  ],
+  "not": "不直接拼 SQL；不把统计写进历史实体。",
+  "flow": "进入 → 今天/昨天/本周/更早 → 续播/多选/删除"
+ },
+ "page_favorites": {
+  "title": "favorites 收藏",
+  "layer": "L4 · 资产",
+  "summary": "智能分组、片单、筛选排序、批量移入片单、PC 表格。",
+  "pages": [
+   "收藏"
+  ],
+  "usedBy": [
+   "我的",
+   "详情收藏"
+  ],
+  "calls": [
+   "FavoriteController",
+   "FavoriteRepository"
+  ],
+  "why": "收藏不是“死列表”：要能组织成片单、看到在看/看完/源失效。",
+  "contracts": [
+   "FavoriteItem",
+   "FavoriteCollection",
+   "FavoriteFilter"
+  ],
+  "not": "不直接复制详情字段到页面；源失效要标记。",
+  "flow": "收藏 → 智能分组/片单 → 批量管理 → 进详情"
+ },
+ "page_downloads": {
+  "title": "downloads 下载",
+  "layer": "L4 · 资产",
+  "summary": "下载队列、进度/速度、暂停/继续/删除、仅 Wi-Fi、空间提示。",
+  "pages": [
+   "下载管理"
+  ],
+  "usedBy": [
+   "详情下载",
+   "设置"
+  ],
+  "calls": [
+   "DownloadFacade",
+   "DownloadController"
+  ],
+  "why": "下载是长任务，状态必须跨页存在；页面只订阅 Facade。",
+  "contracts": [
+   "DownloadTask",
+   "DownloadStatus"
+  ],
+  "not": "不自己起线程；不直接写文件。",
+  "flow": "详情选集 → enqueue → 队列调度 → 进度流 → 完成/失败"
+ },
+ "page_local": {
+  "title": "local_media 本地视频",
+  "layer": "L4 · 资产",
+  "summary": "本地目录/MediaStore 扫描、文件夹、播放进度、删除。",
+  "pages": [
+   "本地视频"
+  ],
+  "usedBy": [
+   "我的"
+  ],
+  "calls": [
+   "LocalMediaService",
+   "LocalProgressRepository",
+   "PlaybackService"
+  ],
+  "why": "本地视频与在线源无关，单独一套扫描/进度模型。",
+  "contracts": [
+   "LocalFolder",
+   "LocalVideo",
+   "LocalProgress"
+  ],
+  "not": "不把本地文件混进源配置；不申请全盘权限。",
+  "flow": "选目录 → 扫描 → 列表 → 播放 → 写本地进度"
+ },
+ "page_sources": {
+  "title": "sources 源管理",
+  "layer": "L4 · 系统",
+  "summary": "订阅地址/文件/剪贴板/扫码导入、批次分组、健康度、启用/排序。",
+  "pages": [
+   "源管理",
+   "导入源"
+  ],
+  "usedBy": [
+   "设置",
+   "首页源状态胶囊"
+  ],
+  "calls": [
+   "SourceRepository",
+   "OperationCenter",
+   "PluginManager"
+  ],
+  "why": "源是内容入口；导入/切换必须可校验、可回滚、有进度。",
+  "contracts": [
+   "SourceConfig",
+   "SourceBatch",
+   "HealthReport"
+  ],
+  "not": "不直接解析 JSON/JS；不把导入写进页面。",
+  "flow": "导入 → 解析/校验 → 批次 → 启用 → 健康刷新"
+ },
+ "page_settings": {
+  "title": "settings 设置",
+  "layer": "L4 · 系统",
+  "summary": "播放、下载、主题、背景、局域网、插件、日志、关于、更新。",
+  "pages": [
+   "设置"
+  ],
+  "usedBy": [
+   "我的/底栏"
+  ],
+  "calls": [
+   "ConfigCenter",
+   "ThemeCenter",
+   "UpdateCenter"
+  ],
+  "why": "设置是全局配置的入口，但写入必须经 ConfigCenter，不裸写文件。",
+  "contracts": [
+   "SettingsSection",
+   "ConfigKey"
+  ],
+  "not": "不直接写 SharedPreferences/Hawk；不复制配置值。",
+  "flow": "进设置 → 读 ConfigSnapshot → 改一项 → update() → 生效"
+ },
+ "page_theme_editor": {
+  "title": "theme_editor 主题编辑",
+  "layer": "L4 · 系统",
+  "summary": "12 色 + 圆角/背景 + 实时预览 + 导入/导出主题。",
+  "pages": [
+   "主题编辑"
+  ],
+  "usedBy": [
+   "设置-主题"
+  ],
+  "calls": [
+   "ThemeCenter",
+   "mbox_theme"
+  ],
+  "why": "主题是用户资产；编辑用草稿，保存才提交，避免半生效。",
+  "contracts": [
+   "ThemeDraft",
+   "ThemeSpec",
+   "BackgroundSpec"
+  ],
+  "not": "不直接改全局主题；不做编译期资源。",
+  "flow": "新建/编辑 → 改草稿 → 预览 → 保存 → ThemeCenter 生效"
+ },
+ "page_stats": {
+  "title": "stats 观影数据",
+  "layer": "L4 · 系统",
+  "summary": "本周/本月/全部时长、连续天数、完成率、类型分布、时段热力、最近看完。",
+  "pages": [
+   "观影数据"
+  ],
+  "usedBy": [
+   "首页观影数据卡"
+  ],
+  "calls": [
+   "StatsController",
+   "StatsQuery"
+  ],
+  "why": "数据全本地，不依赖网络；统计口径固定，避免首页与报告页两套算法。",
+  "contracts": [
+   "StatsSnapshot",
+   "WatchHeatmap",
+   "TypeShare"
+  ],
+  "not": "不扫全表；不做云端上报。",
+  "flow": "播放会话结束 → watch_daily/hourly → 首页/报告查询"
+ },
+ "page_logs": {
+  "title": "logs 日志",
+  "layer": "L4 · 系统",
+  "summary": "业务日志 / 错误流双 Tab，模块筛选、搜索高亮、导出、清空。",
+  "pages": [
+   "日志"
+  ],
+  "usedBy": [
+   "设置"
+  ],
+  "calls": [
+   "DiagnosticsCenter",
+   "LogStore"
+  ],
+  "why": "排查问题需要结构化业务日志 + logcat 错误流，分开看。",
+  "contracts": [
+   "LogEntry",
+   "LogFilter"
+  ],
+  "not": "不把请求头/Cookie/令牌写进日志。",
+  "flow": "复现 → 日志页筛选 → 复制/导出 → 定位"
+ },
+ "page_onboarding": {
+  "title": "onboarding 首次引导",
+  "layer": "L4 · 系统",
+  "summary": "免责声明、添加首个源、必要权限说明。",
+  "pages": [
+   "首次引导"
+  ],
+  "usedBy": [
+   "首次启动"
+  ],
+  "calls": [
+   "ConfigCenter",
+   "SourceRepository"
+  ],
+  "why": "没有源就没有内容；首启必须把“加源”这一步走通。",
+  "contracts": [
+   "OnboardingState"
+  ],
+  "not": "不堆说明文字；不做账号/登录。",
+  "flow": "首启 → 免责声明 → 导入源 → 首页"
+ },
+ "app_kernel": {
+  "title": "AppKernel",
+  "layer": "L3 · 中控",
+  "summary": "P0–P7 启动阶段、就绪门禁、前后台、内部重启标记、全局锁。",
+  "pages": [
+   "开屏",
+   "首页首帧"
+  ],
+  "usedBy": [
+   "apps/bootstrap",
+   "所有页面（ready(phase)）"
+  ],
+  "calls": [
+   "ConfigCenter",
+   "ThemeCenter",
+   "InfoCenter"
+  ],
+  "why": "启动顺序不能靠人记；配置/主题先就绪，DB/源可异步，失败有降级。",
+  "contracts": [
+   "BootPhase",
+   "AppLifecycle",
+   "GlobalLock"
+  ],
+  "not": "不做页面导航、不做业务初始化细节。",
+  "flow": "boot → P1 配置 → P2 主题 → P3 DB → P5 源 → P6 首帧 → P7 延迟"
+ },
+ "config_center": {
+  "title": "ConfigCenter",
+  "layer": "L3 · 中控",
+  "summary": "全局配置唯一写入口：schema、默认值、校验、迁移、原子提交、变更流。",
+  "pages": [
+   "设置",
+   "主题",
+   "播放",
+   "下载"
+  ],
+  "usedBy": [
+   "所有设置页",
+   "ThemeCenter",
+   "PlaybackService"
+  ],
+  "calls": [
+   "ConfigStore（data 实现）"
+  ],
+  "why": "配置散落与 UI 裸读是现有最大隐患；必须单写入口 + 可回滚迁移。",
+  "contracts": [
+   "ConfigKey<T>",
+   "ConfigSnapshot",
+   "ConfigResult"
+  ],
+  "not": "不做业务字段计算；不允许 UI 直接写文件。",
+  "flow": "update(key,value) → 校验 → 原子提交 → watch 通知"
+ },
+ "info_center": {
+  "title": "InfoCenter",
+  "layer": "L3 · 中控",
+  "summary": "全局信息只读投影：版本/能力/网络/存储/源健康/下载/播放/更新/备份。",
+  "pages": [
+   "首页源状态",
+   "设置",
+   "日志"
+  ],
+  "usedBy": [
+   "首页",
+   "设置",
+   "插件页"
+  ],
+  "calls": [
+   "领域事件",
+   "平台端口"
+  ],
+  "why": "页面需要“全局现在怎么样”，但不能各自扫库/扫源；统一聚合、节流。",
+  "contracts": [
+   "InfoSnapshot",
+   "RuntimeStatus",
+   "HealthSummary"
+  ],
+  "not": "不复制历史/收藏/下载实体；不做第二份数据库。",
+  "flow": "领域事件 → 聚合 → 首页源胶囊/设置状态更新"
+ },
+ "operation_center": {
+  "title": "OperationCenter",
+  "layer": "L3 · 中控",
+  "summary": "全局长任务：互斥、阶段进度、取消、超时、审计、崩溃中断标记。",
+  "pages": [
+   "还原备份",
+   "导入源",
+   "安装插件",
+   "更新"
+  ],
+  "usedBy": [
+   "设置",
+   "源管理",
+   "插件页"
+  ],
+  "calls": [
+   "BackupCenter",
+   "PluginManager",
+   "UpdateCenter",
+   "SourceRepository"
+  ],
+  "why": "长任务不能写在弹窗里，页面一关就失联；必须应用级、可见、可回滚。",
+  "contracts": [
+   "AppOperation",
+   "OperationStage",
+   "OperationResult"
+  ],
+  "not": "不实现领域算法；不允许静默跑。",
+  "flow": "start(op) → 阶段进度 → 成功/失败/回滚 → 审计"
+ },
+ "backup_center": {
+  "title": "BackupCenter",
+  "layer": "L3 · 中控",
+  "summary": "8 个备份域、导出/导入编排、系统快照、回滚、保留清理、审计。",
+  "pages": [
+   "备份/还原"
+  ],
+  "usedBy": [
+   "OperationCenter",
+   "设置"
+  ],
+  "calls": [
+   "BackupDomain（data 实现）",
+   "BackupStore"
+  ],
+  "why": "备份是跨域事务：配置+订阅+主题+收藏+历史；必须按顺序、可回滚。",
+  "contracts": [
+   "BackupDomain",
+   "BackupManifest",
+   "RestorePlan"
+  ],
+  "not": "不碰 ZIP 字节、不碰表；只编排顺序与回滚点。",
+  "flow": "预检 → 快照 → 逐域导入 → 校验 → 提交/回滚"
+ },
+ "theme_center": {
+  "title": "ThemeCenter",
+  "layer": "L3 · 中控",
+  "summary": "主题解析、选择、草稿提交、背景预加载、即时生效。",
+  "pages": [
+   "主题选择",
+   "主题编辑",
+   "设置"
+  ],
+  "usedBy": [
+   "设置",
+   "开屏",
+   "全局"
+  ],
+  "calls": [
+   "mbox_theme",
+   "theme_bridge",
+   "ConfigCenter"
+  ],
+  "why": "主题是全局资产；即时生效、失败回退，不再“改主题重启”。",
+  "contracts": [
+   "ThemeSpec",
+   "ThemeDraft",
+   "BackgroundSpec"
+  ],
+  "not": "不做组件绘制、不做颜色派生。",
+  "flow": "select(id) → 解析 → 更新配置 → bridge → 全树重绘"
+ },
+ "session_center": {
+  "title": "SessionCenter",
+  "layer": "L3 · 中控",
+  "summary": "启动来源（用户启动/内部重启）、开屏阶段、深链队列、播放会话注册。",
+  "pages": [
+   "开屏",
+   "通知入口",
+   "深链"
+  ],
+  "usedBy": [
+   "AppKernel",
+   "MainShell",
+   "PlaybackService"
+  ],
+  "calls": [
+   "InfoCenter",
+   "PlaybackSessions"
+  ],
+  "why": "只有用户主动启动才触发烟花/自动更新/上次看到；内部重启不能误触发。",
+  "contracts": [
+   "LaunchKind",
+   "DeepLink",
+   "PlaybackSessionRef"
+  ],
+  "not": "不控制播放、不管页面栈。",
+  "flow": "冷启动 → 判定来源 → 开屏/深链 → 首页"
+ },
+ "diagnostics_center": {
+  "title": "DiagnosticsCenter",
+  "layer": "L3 · 中控",
+  "summary": "日志开关/级别/保留、崩溃摘要、自检、诊断包导出。",
+  "pages": [
+   "日志",
+   "关于"
+  ],
+  "usedBy": [
+   "设置",
+   "全局错误边界"
+  ],
+  "calls": [
+   "LogStore",
+   "LogcatCapture"
+  ],
+  "why": "日志只有一条写通道；崩溃要能定位，但不能泄隐私。",
+  "contracts": [
+   "LogEntry",
+   "CrashSummary",
+   "SelfCheckReport"
+  ],
+  "not": "不做日志页 UI；不写第二套文件日志。",
+  "flow": "错误 → 摘要/日志 → 日志页筛选 → 导出"
+ },
+ "update_center": {
+  "title": "UpdateCenter",
+  "layer": "L3 · 中控",
+  "summary": "更新渠道、检查、下载、校验、安装编排、更新说明清洗。",
+  "pages": [
+   "检查更新"
+  ],
+  "usedBy": [
+   "设置",
+   "启动 P7"
+  ],
+  "calls": [
+   "UpdateInstaller",
+   "core_network"
+  ],
+  "why": "渠道与安装方式双端不同；更新说明只留用户可读内容。",
+  "contracts": [
+   "UpdateInfo",
+   "ReleaseChannel",
+   "InstallResult"
+  ],
+  "not": "不静默安装；不做分片下载实现。",
+  "flow": "检查 → 版本比较 → 下载/校验 → 提示安装"
+ },
+ "mbox_source": {
+  "title": "mbox_source",
+  "layer": "L2-S · 领域",
+  "summary": "源配置解析、CMS/JS 驱动、聚合搜索、广告过滤、m3u8 净化。",
+  "pages": [
+   "首页",
+   "片库",
+   "详情",
+   "搜索",
+   "源管理"
+  ],
+  "usedBy": [
+   "Home/Library/Detail/Search Controller",
+   "SourceImportService"
+  ],
+  "calls": [
+   "core_network",
+   "SourceHostClient",
+   "extension_api"
+  ],
+  "why": "源站差异最大、最易变；必须收在一个领域包，UI/中控不碰具体爬虫。",
+  "contracts": [
+   "SourceRepository",
+   "SourceDriver",
+   "SearchAggregator"
+  ],
+  "not": "不写数据库、不读配置、不碰 UI；不把 ApiConfig 全局单例带进来。",
+  "flow": "搜索/分类 → 驱动 → 归一化模型 → 页面"
+ },
+ "mbox_playback": {
+  "title": "mbox_playback",
+  "layer": "L2-S · 领域",
+  "summary": "播放服务：会话、地址解析、换源、重试、轨道选择、进度。",
+  "pages": [
+   "播放器",
+   "详情起播",
+   "直播"
+  ],
+  "usedBy": [
+   "player_ui",
+   "DetailController",
+   "HistoryRepository"
+  ],
+  "calls": [
+   "mbox_playback_api",
+   "mbox_source",
+   "PlaybackSessions"
+  ],
+  "why": "播放是核心能力，但必须与 Media3/mpv 解耦；换引擎不改服务。",
+  "contracts": [
+   "PlaybackService",
+   "PlaybackSessions",
+   "PlaybackState"
+  ],
+  "not": "不 import Media3/mpv/平台 channel；不做 HUD/手势。",
+  "flow": "PlayInfo → PlaybackService → EngineFactory → events → 历史"
+ },
+ "mbox_download": {
+  "title": "mbox_download",
+  "layer": "L2-S · 领域",
+  "summary": "下载队列、HLS 分片、断点续传、TS→MP4 重封装、空间预检。",
+  "pages": [
+   "下载管理",
+   "详情下载"
+  ],
+  "usedBy": [
+   "DownloadController",
+   "OperationCenter"
+  ],
+  "calls": [
+   "core_network",
+   "data/contracts"
+  ],
+  "why": "下载是长任务 + 复杂协议；独立领域包，页面只订阅 Facade。",
+  "contracts": [
+   "DownloadFacade",
+   "DownloadTask"
+  ],
+  "not": "不直接写 UI；不自己起线程池；不持久化分片 URL 整表。",
+  "flow": "enqueue → 调度 → 分片/续传 → 合并 → 完成"
+ },
+ "mbox_transfer": {
+  "title": "mbox_transfer",
+  "layer": "L2-S · 领域",
+  "summary": "备份 ZIP、导入导出、LAN 传输协议。",
+  "pages": [
+   "备份",
+   "局域网"
+  ],
+  "usedBy": [
+   "BackupCenter",
+   "LAN 服务"
+  ],
+  "calls": [
+   "core",
+   "log"
+  ],
+  "why": "传输是字节与协议，不决定备份顺序；与 BackupCenter 编排分离。",
+  "contracts": [
+   "TransferService",
+   "SharePackage"
+  ],
+  "not": "不决定备份域顺序；不鉴权业务。",
+  "flow": "BackupCenter → packZip → 文件/LAN → 导入"
+ },
+ "mbox_cast": {
+  "title": "mbox_cast",
+  "layer": "L2-S · 领域",
+  "summary": "DLNA 发现、控制、本机中继。",
+  "pages": [
+   "播放器投屏",
+   "详情"
+  ],
+  "usedBy": [
+   "player_ui",
+   "CastController"
+  ],
+  "calls": [
+   "core_network"
+  ],
+  "why": "投屏协议独立；只出 URL/headers 快照，不复刻播放器状态。",
+  "contracts": [
+   "CastService",
+   "CastDevice"
+  ],
+  "not": "不控制本地播放器；不转发 DRM 内容。",
+  "flow": "发现设备 → 选中 → 中继 URL → 电视播放"
+ },
+ "mbox_live": {
+  "title": "mbox_live",
+  "layer": "L2-S · 领域",
+  "summary": "直播源解析、频道/分组、当前节目。",
+  "pages": [
+   "直播"
+  ],
+  "usedBy": [
+   "LiveController"
+  ],
+  "calls": [
+   "core_network"
+  ],
+  "why": "直播的频道/分组/换台模型与点播不同，单独领域包。",
+  "contracts": [
+   "LiveService",
+   "LiveChannel"
+  ],
+  "not": "不参与点播搜索；不把直播源塞进点播源快照。",
+  "flow": "加载 m3u → 分组 → 频道 → 起播"
+ },
+ "plugin_manager": {
+  "title": "PluginManager",
+  "layer": "L2-X · 插件",
+  "summary": "插件安装/启用/更新/卸载、状态、权限授权、崩溃计数。",
+  "pages": [
+   "插件",
+   "插件市场"
+  ],
+  "usedBy": [
+   "OperationCenter",
+   "插件页"
+  ],
+  "calls": [
+   "PluginStore",
+   "PluginRuntime"
+  ],
+  "why": "插件是全局资产；安装/更新必须走统一操作与回滚，不能页面自己下载。",
+  "contracts": [
+   "PluginManifest",
+   "PluginState",
+   "PluginPermission"
+  ],
+  "not": "不执行插件代码；不绕过 OperationCenter。",
+  "flow": "安装 → 验签 → 权限确认 → 原子切换 → 注册扩展"
+ },
+ "plugin_runtime": {
+  "title": "插件 Runtime",
+  "layer": "L2-X · 插件",
+  "summary": "Pack/JS/Python 沙箱执行；超时、内存、权限代理、输出校验。",
+  "pages": [
+   "插件调用（订阅导入/过滤/字幕）"
+  ],
+  "usedBy": [
+   "PluginManager",
+   "ExtensionRegistry"
+  ],
+  "calls": [
+   "PluginContext",
+   "ScriptRuntimeHost"
+  ],
+  "why": "插件代码不可信；必须隔离，失败不能拖垮主应用。",
+  "contracts": [
+   "PluginContext",
+   "PluginResult"
+  ],
+  "not": "不直连网络/文件/DB；不允许自定义 UI。",
+  "flow": "调用 → 权限校验 → 沙箱执行 → 输出 schema 校验"
+ },
+ "plugin_market": {
+  "title": "插件市场",
+  "layer": "L2-X · 插件",
+  "summary": "索引拉取、签名校验、下载、版本/兼容/权限展示、更新。",
+  "pages": [
+   "插件市场"
+  ],
+  "usedBy": [
+   "PluginManager",
+   "插件页"
+  ],
+  "calls": [
+   "core_network",
+   "PluginStore"
+  ],
+  "why": "分发要可验证、可回滚；不静默安装/更新。",
+  "contracts": [
+   "MarketIndex",
+   "MarketEntry"
+  ],
+  "not": "不直接执行插件；不信任未签名索引。",
+  "flow": "拉索引 → 验签 → 选版本 → 下载 → 交 PluginManager"
+ },
+ "plugin_registry": {
+  "title": "Extension Registry",
+  "layer": "L2-X · 插件",
+  "summary": "扩展点注册/反注册/查询；核心域只查它，不认插件实现。",
+  "pages": [
+   "无直接页面（内部）"
+  ],
+  "usedBy": [
+   "mbox_source",
+   "ThemeCenter",
+   "mbox_playback",
+   "mbox_transfer"
+  ],
+  "calls": [
+   "mbox_extension_api"
+  ],
+  "why": "核心域与插件解耦的关键：只依赖扩展点接口，不 import 插件包。",
+  "contracts": [
+   "ExtensionRegistry",
+   "SubscriptionImporter",
+   "FilterRuleProvider"
+  ],
+  "not": "不执行插件；不缓存业务数据。",
+  "flow": "启用插件 → register(point) → 消费方 lookup → 调用"
+ },
+ "data_contracts": {
+  "title": "contracts/",
+  "layer": "L2-D · 数据管理",
+  "summary": "对外唯一可见的数据契约：Repository、Store、UnitOfWork、DTO。",
+  "pages": [
+   "历史",
+   "收藏",
+   "下载",
+   "首页统计"
+  ],
+  "usedBy": [
+   "features/*",
+   "mbox_source",
+   "mbox_playback",
+   "mbox_download"
+  ],
+  "calls": [
+   "core"
+  ],
+  "why": "页面/领域只认接口，不认表；迁移/换存储不影响调用方。",
+  "contracts": [
+   "HistoryRepository",
+   "FavoriteRepository",
+   "DocumentStore",
+   "UnitOfWork"
+  ],
+  "not": "不含 drift/表/SQL；不导出 impl。",
+  "flow": "页面 → HistoryRepository → 实现（impl）"
+ },
+ "data_schema": {
+  "title": "schema / migrations",
+  "layer": "L2-D · 数据管理",
+  "summary": "drift 表、索引、约束、v1..vN 迁移、旧 Room 库只读映射、回滚点。",
+  "pages": [
+   "无直接页面（启动迁移）"
+  ],
+  "usedBy": [
+   "mbox_data/impl"
+  ],
+  "calls": [
+   "core_storage"
+  ],
+  "why": "升级不能丢历史/收藏；旧 Room 库要能读、能回滚。",
+  "contracts": [
+   "Table definitions",
+   "Migration steps",
+   "Rollback point"
+  ],
+  "not": "不写业务逻辑；不允许 UI 直接建表。",
+  "flow": "启动 → 检测版本 → 快照 → 迁移 → 校验 → 切换"
+ },
+ "data_impl": {
+  "title": "impl/（internal）",
+  "layer": "L2-D · 数据管理",
+  "summary": "Repository/Store 的具体实现、DAO、事务、去重、查询拼装。",
+  "pages": [
+   "无直接页面（被 contracts 调用）"
+  ],
+  "usedBy": [
+   "data/contracts 调用方"
+  ],
+  "calls": [
+   "schema",
+   "core_storage"
+  ],
+  "why": "实现细节隐藏；外部只依赖 contracts，换实现不改调用方。",
+  "contracts": [
+   "HistoryRepositoryImpl",
+   "FavoriteRepositoryImpl",
+   "DocumentStoreImpl"
+  ],
+  "not": "不导出；不被 feature/control import。",
+  "flow": "contracts 方法 → impl → drift/SQLite"
+ },
+ "data_query": {
+  "title": "query / cache",
+  "layer": "L2-D · 数据管理",
+  "summary": "历史分组、收藏筛选、统计聚合、计数、缓存失效、保留淘汰。",
+  "pages": [
+   "历史",
+   "收藏",
+   "首页观影数据"
+  ],
+  "usedBy": [
+   "History/Favorites/Stats Controller"
+  ],
+  "calls": [
+   "schema",
+   "cache"
+  ],
+  "why": "页面不拼 N+1；统计/分组口径只维护一份。",
+  "contracts": [
+   "HistoryQuery",
+   "FavoriteQuery",
+   "StatsQuery"
+  ],
+  "not": "不做 UI 展示；不把缓存当真相。",
+  "flow": "页面请求 → query 聚合 → 缓存 → 返回 DTO"
+ },
+ "data_backup": {
+  "title": "backup / integrity",
+  "layer": "L2-D · 数据管理",
+  "summary": "8 个备份域的 export/import/validate，去重、校验、条数核对。",
+  "pages": [
+   "备份/还原"
+  ],
+  "usedBy": [
+   "BackupCenter"
+  ],
+  "calls": [
+   "contracts",
+   "schema"
+  ],
+  "why": "备份域知道自己的表与版本；中控只编排顺序，不碰表。",
+  "contracts": [
+   "BackupDomain",
+   "ValidationReport"
+  ],
+  "not": "不决定备份顺序；不打包 ZIP。",
+  "flow": "BackupCenter → domain.export → manifest → 还原 validate"
+ },
+ "platform": {
+  "title": "platform",
+  "layer": "L2-P · 平台",
+  "summary": "平台 channel：文件/SAF、通知、PiP、安全存储、设备信息。",
+  "pages": [
+   "全局",
+   "通知",
+   "PiP"
+  ],
+  "usedBy": [
+   "mbox_data",
+   "mbox_plugin",
+   "features"
+  ],
+  "calls": [
+   "Android SDK / Windows API"
+  ],
+  "why": "平台差异只在这里；上层用端口，不写 if (Platform.isAndroid)。",
+  "contracts": [
+   "FileAccess",
+   "SecureStore",
+   "Notification",
+   "DeviceInfo"
+  ],
+  "not": "不含业务规则；不被 feature 直接 import。",
+  "flow": "上层端口 → platform 实现 → 系统 API"
+ },
+ "source_host": {
+  "title": "android_source_host",
+  "layer": "L2-P · 平台",
+  "summary": "Android 独立进程：Jar/Py 源、WebView 嗅探、Python 插件运行时。",
+  "pages": [
+   "源管理（仅 Android）",
+   "插件（Python）"
+  ],
+  "usedBy": [
+   "mbox_source_host",
+   "mbox_plugin"
+  ],
+  "calls": [
+   "Android SDK / QuickJS / Python"
+  ],
+  "why": "Jar/Py/嗅探会崩；独立进程隔离，崩了不影响主应用。",
+  "contracts": [
+   "SourceHostClient",
+   "ScriptRuntimeHost"
+  ],
+  "not": "不进入 Dart 分层；不对外暴露端口。",
+  "flow": "主进程 → IPC → 宿主执行 → 结果/错误返回"
+ },
+ "core_network": {
+  "title": "core_network",
+  "layer": "L1 · 基础设施",
+  "summary": "Dio 客户端、拦截器、UA/Referer、证书策略、DoH。",
+  "pages": [
+   "所有网络请求"
+  ],
+  "usedBy": [
+   "mbox_source",
+   "mbox_download",
+   "mbox_cast",
+   "UpdateCenter"
+  ],
+  "calls": [
+   "Dio / OkHttp"
+  ],
+  "why": "网络策略必须单点；业务不得自建 OkHttpClient。",
+  "contracts": [
+   "NetworkClient"
+  ],
+  "not": "不做业务解析；不放源站规则。",
+  "flow": "领域请求 → NetworkClient → 拦截器 → 源站"
+ },
+ "core_storage": {
+  "title": "core_storage",
+  "layer": "L1 · 基础设施",
+  "summary": "SQLite 打开、路径、原子写、空间检测。",
+  "pages": [
+   "无直接页面"
+  ],
+  "usedBy": [
+   "mbox_data"
+  ],
+  "calls": [
+   "sqlite3 / 文件系统"
+  ],
+  "why": "只提供原语，不建表不迁移；数据层才能替换存储。",
+  "contracts": [
+   "DatabaseHandle",
+   "FileStore"
+  ],
+  "not": "不建业务表、不做迁移、不被 UI 使用。",
+  "flow": "mbox_data → core_storage → SQLite/文件"
+ },
+ "log": {
+  "title": "log",
+  "layer": "L1 · 基础设施",
+  "summary": "日志接口、SQLite/文件 Sink、logcat 采集。",
+  "pages": [
+   "日志页"
+  ],
+  "usedBy": [
+   "所有模块",
+   "DiagnosticsCenter"
+  ],
+  "calls": [
+   "SQLite / 文件 / logcat"
+  ],
+  "why": "日志只能有一条写通道；旧的多通道已造成双写与永不清理。",
+  "contracts": [
+   "LogStore"
+  ],
+  "not": "不做日志页 UI；不把敏感信息写日志。",
+  "flow": "业务日志 → LogStore → SQLite；错误 → logcat → 文件"
+ },
+ "playback_api": {
+  "title": "mbox_playback_api",
+  "layer": "L1 · 播放契约",
+  "summary": "PlayerKernel、MediaRequest、PlayerEvent、TrackInfo、PlayerEngineFactory。",
+  "pages": [
+   "播放器",
+   "详情起播"
+  ],
+  "usedBy": [
+   "mbox_playback",
+   "mbox_player_engines"
+  ],
+  "calls": [
+   "core"
+  ],
+  "why": "播放是核心能力，但契约不能带 Media3/mpv 类型；引擎可替换。",
+  "contracts": [
+   "PlayerKernel",
+   "MediaRequest",
+   "PlayerEvent",
+   "PlayerEngineFactory"
+  ],
+  "not": "不含会话/换源/重试；不含 UI。",
+  "flow": "PlaybackService → PlayerKernel.open → 事件流"
+ },
+ "media3": {
+  "title": "media3_engine",
+  "layer": "L1 · 引擎适配",
+  "summary": "Android Media3 1.11.1 引擎：解码、HLS/DASH、轨道、字幕、PiP。",
+  "pages": [
+   "播放器（Android）"
+  ],
+  "usedBy": [
+   "PlayerEngineFactory"
+  ],
+  "calls": [
+   "Media3 / Kotlin channel"
+  ],
+  "why": "复用现有内核投资与系统集成；只实现 PlayerKernel，不碰业务。",
+  "contracts": [
+   "PlayerKernel 实现",
+   "PlayerHost channel"
+  ],
+  "not": "不做会话/换源/重试；不进入 L2-S。",
+  "flow": "EngineFactory → media3_engine → Texture/事件"
+ },
+ "mpv": {
+  "title": "mpv_engine / system",
+  "layer": "L1 · 引擎适配",
+  "summary": "PC media_kit/libmpv；Android 系统播放器 fallback。",
+  "pages": [
+   "播放器（Windows）",
+   "Android 兜底"
+  ],
+  "usedBy": [
+   "PlayerEngineFactory"
+  ],
+  "calls": [
+   "media_kit / 系统 MediaPlayer"
+  ],
+  "why": "PC 格式覆盖与硬解；Android Media3 失败时兜底。",
+  "contracts": [
+   "PlayerKernel 实现"
+  ],
+  "not": "不做业务；不改变播放服务状态机。",
+  "flow": "EngineFactory → mpv/system → 纹理/事件"
+ }
+};
+const panel = document.getElementById('detail');
+const scrim = document.getElementById('scrim');
+const dTitle = document.getElementById('d-title');
+const dLayer = document.getElementById('d-layer');
+const dSummary = document.getElementById('d-summary');
+const dWhy = document.getElementById('d-why');
+const dNot = document.getElementById('d-not');
+const dFlow = document.getElementById('d-flow');
+let lastFocus = null;
+
+function chips(el, arr) {
+  el.innerHTML = '';
+  (arr || []).forEach(function (t) {
+    const s = document.createElement('span');
+    s.className = 'd-chip';
+    s.textContent = t;
+    el.appendChild(s);
+  });
+}
+
+
+function openDetail(id) {
+  const d = DETAILS[id];
+  if (!d) return;
+  lastFocus = document.activeElement;
+  dTitle.textContent = d.title;
+  dLayer.textContent = d.layer;
+  dSummary.textContent = d.summary;
+  dWhy.textContent = d.why;
+  dNot.textContent = d.not;
+  dFlow.textContent = d.flow;
+  chips(document.getElementById('d-pages'), d.pages);
+  chips(document.getElementById('d-usedby'), d.usedBy);
+  chips(document.getElementById('d-calls'), d.calls);
+  chips(document.getElementById('d-contracts'), d.contracts);
+  panel.classList.add('open');
+  panel.setAttribute('aria-hidden', 'false');
+  scrim.classList.add('open');
+  document.body.classList.add('detail-open');
+  document.querySelectorAll('.node.selected').forEach(function (n) { n.classList.remove('selected'); });
+  const node = document.querySelector('[data-module="' + id + '"]');
+  if (node) node.classList.add('selected');
+  try { history.replaceState(null, '', '#' + id); } catch (e) {}
+  document.getElementById('d-close').focus();
+}
+function closeDetail() {
+  panel.classList.remove('open');
+  panel.setAttribute('aria-hidden', 'true');
+  scrim.classList.remove('open');
+  document.body.classList.remove('detail-open');
+  document.querySelectorAll('.node.selected').forEach(function (n) { n.classList.remove('selected'); });
+  try { history.replaceState(null, '', location.pathname + location.search); } catch (e) {}
+  if (lastFocus && lastFocus.focus) lastFocus.focus();
+}
+document.querySelectorAll('[data-module]').forEach(function (el) {
+  el.addEventListener('click', function (e) { e.stopPropagation(); openDetail(el.dataset.module); });
+  el.addEventListener('keydown', function (e) {
+    if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); openDetail(el.dataset.module); }
+  });
+});
+document.getElementById('d-close').addEventListener('click', closeDetail);
+scrim.addEventListener('click', closeDetail);
+document.addEventListener('keydown', function (e) { if (e.key === 'Escape') closeDetail(); });
+if (location.hash && location.hash.length > 1) {
+  const id = decodeURIComponent(location.hash.slice(1));
+  if (DETAILS[id]) openDetail(id);
+}
+</script>
+</body>
+</html>

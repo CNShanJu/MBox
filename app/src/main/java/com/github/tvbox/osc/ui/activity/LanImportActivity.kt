@@ -75,7 +75,7 @@ class LanImportActivity : BaseVbActivity<ActivityLanImportBinding>() {
     }
 
     private fun showCategories(catalog: JsonObject?) {
-        val allowed = setOf("subscriptions", "live", "themes", "settings", "history")
+        val allowed = setOf("subscriptions", "live", "themes", "settings", "purify", "history")
         val categories = catalog?.getAsJsonArray("categories")
         val checkboxColors = ColorStateList(
             arrayOf(intArrayOf(-android.R.attr.state_enabled), intArrayOf()),

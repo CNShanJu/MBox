@@ -8,6 +8,7 @@ import com.github.tvbox.osc.bean.VodInfo;
 import com.github.tvbox.osc.bean.theme.ThemeDef;
 import com.github.tvbox.osc.cache.RoomDataManger;
 import com.github.tvbox.osc.repo.HistoryRepositories;
+import com.github.tvbox.osc.config.PurifyConfig;
 import com.github.tvbox.osc.config.SystemConfig;
 import com.github.tvbox.osc.player.api.PlayConfig;
 import com.github.tvbox.osc.storage.theme.ThemeArchive;
@@ -71,6 +72,7 @@ public final class ConfigDataExchange {
         List<ThemeDef> themes = ThemeStore.userThemes();
         categories.add(category("themes", "自定义主题", themes.size()));
         categories.add(category("settings", "我的设置", settings().size()));
+        categories.add(category("purify", "过滤片段", PlayConfig.getVideoPurifyCustomFragments().size()));
         categories.add(category("history", "历史记录", RoomDataManger.getAllVodRecord(MAX_HISTORY).size()
                 + SubscriptionConfig.getSearchHistory().size()
                 + SubscriptionConfig.getSearchFavorites().size()));
@@ -120,6 +122,10 @@ public final class ConfigDataExchange {
                 result.add("items", GSON.toJsonTree(settings()));
                 break;
             }
+            case "purify": {
+                result.add("items", GSON.toJsonTree(PlayConfig.getVideoPurifyCustomFragments()));
+                break;
+            }
             case "history": {
                 List<VodInfo> history = RoomDataManger.getAllVodRecord(MAX_HISTORY);
                 result.add("videos", HISTORY_EXPORT_GSON.toJsonTree(history));
@@ -144,6 +150,8 @@ public final class ConfigDataExchange {
         values.remove("theme_default_dark");
         values.remove("live_url");
         values.putAll(PlayConfig.exportConfig());
+        // 过滤片段走独立数据域（合并语义）；设置包不再携带，避免导入设置时整份覆盖本机规则。
+        values.remove(PurifyConfig.KEY_CUSTOM_FRAGMENTS);
         return values;
     }
 
@@ -167,6 +175,7 @@ public final class ConfigDataExchange {
             case "subscriptions": return importSubscriptions(data);
             case "live": return importLive(data);
             case "settings": return importSettings(data);
+            case "purify": return importPurify(data);
             case "history": return importHistory(data);
             default: throw new IOException("不支持的数据类别");
         }
@@ -354,6 +363,17 @@ public final class ConfigDataExchange {
         }
         PlayConfig.importConfig(player);
         return system.size() + player.size();
+    }
+
+    /** 过滤片段：与现有规则合并（不覆盖），返回本次新增条数。 */
+    private int importPurify(JsonObject data) {
+        List<String> incoming = new ArrayList<>();
+        for (JsonElement element : array(data, "items")) {
+            if (element.isJsonPrimitive() && element.getAsJsonPrimitive().isString()) {
+                incoming.add(element.getAsString());
+            }
+        }
+        return PlayConfig.mergeVideoPurifyCustomFragments(incoming).getAdded();
     }
 
     private int importHistory(JsonObject data) {

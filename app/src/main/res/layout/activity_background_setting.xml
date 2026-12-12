@@ -125,7 +125,7 @@
 
                     <!-- 可滚动区:高度 wrap_content(空间不足时由父布局的 AT_MOST 压住并内部滚动);
                          内边距 + clipToPadding=false,滚动中内容不贴边(AGENTS §六.7) -->
-                    <ScrollView
+                    <com.github.tvbox.osc.ui.kit.SafeScrollView
                         android:id="@+id/panel_scroll"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
@@ -264,7 +264,7 @@
                                     android:clickable="false" />
                             </LinearLayout>
                         </LinearLayout>
-                    </ScrollView>
+                    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 
                     <!-- 底部动作:恢复默认(次) + 确认背景(主);改动只有确认后才写入配置。
                          常显在面板最下面(不随上面内容滚动/被顶出去) -->

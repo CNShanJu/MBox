@@ -155,7 +155,7 @@
 
     <!-- 简介区:文本按状态显示(收起≤5行+行末“… 展开” / 展开全文);
          仅展开的长文才允许在区内滚动 -->
-    <ScrollView
+    <com.github.tvbox.osc.ui.kit.SafeScrollView
         android:id="@+id/sheet_scroll"
         android:layout_width="match_parent"
         android:layout_height="0dp"
@@ -194,5 +194,5 @@
                 android:visibility="gone"
                 tools:ignore="MissingConstraints" />
         </LinearLayout>
-    </ScrollView>
+    </com.github.tvbox.osc.ui.kit.SafeScrollView>
 </LinearLayout>

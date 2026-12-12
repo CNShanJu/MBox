@@ -4,5 +4,7 @@ package xyz.doikki.videoplayer.player;
 public enum PlaybackFailureKind {
     UNKNOWN,
     SOURCE_CONNECTION,
+    /** 源站以 HTTP 401/403 拒绝请求(鉴权/防盗链)：通常可通过换请求头重试。 */
+    SOURCE_HTTP_REJECTED,
     ENGINE_COMPATIBILITY
 }

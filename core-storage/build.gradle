@@ -1,5 +1,7 @@
 plugins {
     id 'com.android.library'
+    // 自定义过滤片段的门面按项目规范用 Kotlin 编写(AGENTS §六.10)
+    id 'org.jetbrains.kotlin.android'
 }
 
 android {
@@ -27,6 +29,9 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_1_8
         targetCompatibility JavaVersion.VERSION_1_8
+    }
+    kotlinOptions {
+        jvmTarget = '1.8'
     }
 }
 

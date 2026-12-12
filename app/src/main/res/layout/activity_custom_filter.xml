@@ -1,0 +1,121 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 自定义过滤规则管理:命中即剔除对应 HLS 分片。匹配方式只有三种:关键词 / 域名 / 分片。
+     标题栏只有「说明 / 添加」:导入入口在新增弹窗里,导出走长按「多选」;页面说明收在标题栏「说明」图标。
+     列表保留内边距 + clipToPadding=false;空态用公共 view_empty(图标 + 文字),与订阅管理等页面一致。 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:orientation="vertical">
+
+    <com.github.tvbox.osc.ui.kit.AppTitleBar
+        android:id="@+id/title_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        app:title="自定义过滤"
+        app:titleBold="true">
+
+        <!-- 右侧动作区:说明 / 添加(直接子 View 会被组件收进右容器并扩成标准触区) -->
+        <ImageView
+            android:id="@+id/iv_use_tip"
+            android:layout_width="wrap_content"
+            android:layout_height="18dp"
+            android:contentDescription="说明"
+            android:src="@drawable/ic_use_description_24" />
+
+        <ImageView
+            android:id="@+id/iv_add"
+            android:layout_width="wrap_content"
+            android:layout_height="20dp"
+            android:contentDescription="新增过滤片段"
+            android:src="@drawable/ic_add_24" />
+    </com.github.tvbox.osc.ui.kit.AppTitleBar>
+
+    <!-- 档位提示：不是「自定义过滤」时规则不生效；只占一行,直接给出切换入口 -->
+    <LinearLayout
+        android:id="@+id/ll_mode_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginHorizontal="24dp"
+        android:layout_marginTop="6dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:visibility="gone"
+        tools:visibility="visible">
+
+        <TextView
+            android:id="@+id/tv_mode_hint"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:textColor="@color/text_sub_foreground"
+            android:textSize="12sp"
+            tools:text="当前档位：过滤，本页规则暂不生效" />
+
+        <TextView
+            android:id="@+id/btn_switch_custom"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="10dp"
+            android:focusable="true"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="6dp"
+            android:text="切换为自定义"
+            android:textColor="@color/text_highlight"
+            android:textSize="12sp" />
+    </LinearLayout>
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <androidx.recyclerview.widget.RecyclerView
+            android:id="@+id/rv_fragments"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:overScrollMode="never"
+            android:paddingStart="24dp"
+            android:paddingTop="10dp"
+            android:paddingEnd="24dp"
+            android:paddingBottom="20dp" />
+
+        <!-- 空态:公共组件(图标 + 文字),与其他页面同款;下方给「恢复内置规则」——
+             内置规则只在首次/升级时并入一次,删光后靠它找回,不必清数据 -->
+        <LinearLayout
+            android:id="@+id/ll_empty"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:gravity="center"
+            android:orientation="vertical"
+            android:visibility="gone">
+
+            <include
+                android:id="@+id/empty"
+                layout="@layout/view_empty"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content" />
+
+            <TextView
+                android:id="@+id/btn_restore_defaults"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:focusable="true"
+                android:paddingHorizontal="10dp"
+                android:paddingVertical="8dp"
+                android:text="恢复内置规则"
+                android:textColor="@color/text_highlight"
+                android:textSize="14sp" />
+        </LinearLayout>
+    </FrameLayout>
+
+    <!-- 长按「多选」后的操作栏(公共组件 SelectActionBar):全选 / 导出 / 删除 / 取消,动作键由页面现加 -->
+    <com.github.tvbox.osc.ui.kit.SelectActionBar
+        android:id="@+id/select_action_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        tools:visibility="visible" />
+</LinearLayout>

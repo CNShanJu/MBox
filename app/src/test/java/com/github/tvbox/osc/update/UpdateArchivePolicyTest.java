@@ -13,11 +13,12 @@ import java.util.zip.ZipOutputStream;
 
 public class UpdateArchivePolicyTest {
     @Test
-    public void debugInstallAcceptsReleasePackageWithoutAcceptingOtherApps() {
+    public void onlySamePackageNameCanOverwriteInstalledApp() {
         String release = "com.github.tvbox.osc.mbox";
         assertTrue(UpdateArchivePolicy.acceptsPackageName(release, release));
-        assertTrue(UpdateArchivePolicy.acceptsPackageName(release + ".debug", release));
         assertTrue(UpdateArchivePolicy.acceptsPackageName(release + ".debug", release + ".debug"));
+        // 调试版与正式版是两个应用:调试版不再接受正式包(更新走 dev 预发布的 debug 包)
+        assertFalse(UpdateArchivePolicy.acceptsPackageName(release + ".debug", release));
         assertFalse(UpdateArchivePolicy.acceptsPackageName(release, release + ".debug"));
         assertFalse(UpdateArchivePolicy.acceptsPackageName(release + ".debug", "com.example.other"));
         assertFalse(UpdateArchivePolicy.acceptsPackageName(release + ".debug", null));

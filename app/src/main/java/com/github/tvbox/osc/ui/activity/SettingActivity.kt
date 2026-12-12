@@ -445,7 +445,21 @@ class SettingActivity : BaseVbActivity<ActivitySettingBinding>() {
 
                 override fun getDisplay(name: String?): String = name ?: ""
             }, SelectDialogAdapter.stringDiff, modes, PlayConfig.getVideoPurifyMode())
+            // 单击只切换过滤模式;长按「自定义过滤」才进片段管理页,避免误触
+            dialog.setOnItemLongClickListener { _, pos, _ ->
+                if (pos == PlayConfig.VIDEO_PURIFY_CUSTOM) {
+                    dialog.cancel()
+                    jumpActivity(CustomFilterActivity::class.java)
+                    true
+                } else {
+                    false
+                }
+            }
             dialog.show()
+        }
+        mBinding.llCustomFilter.setOnClickListener { v: View? ->
+            FastClickCheckUtil.check(v)
+            jumpActivity(CustomFilterActivity::class.java)
         }
         mBinding.llPlaybackCacheSetting.setOnClickListener { v: View? ->
             FastClickCheckUtil.check(v)
@@ -743,6 +757,9 @@ class SettingActivity : BaseVbActivity<ActivitySettingBinding>() {
         val label = resources.getStringArray(R.array.video_purify_modes)[PlayConfig.getVideoPurifyMode()]
         mBinding.tvVideoPurifyMode.text = label
         mBinding.llVideoPurify.contentDescription = "广告过滤，$label"
+        val count = PlayConfig.getVideoPurifyCustomFragments().size
+        mBinding.tvCustomFilterCount.text = if (count == 0) "未配置" else "已配置 $count 条"
+        mBinding.llCustomFilter.contentDescription = "自定义过滤片段，${mBinding.tvCustomFilterCount.text}"
     }
 
     /** 背景图取值:默认(跟随主题) / 自定义(用户自己设过,含显式纯色) */

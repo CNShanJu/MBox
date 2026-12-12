@@ -77,6 +77,7 @@ public final class ConfigDomains {
         h.register(new LiveDomain(app));
         h.register(new ThemesDomain(app));
         h.register(new SettingsDomain(app));
+        h.register(new PurifyDomain());
         h.register(new HistoryDomain(app));
         h.register(new PrefsBackupDomain(app));
         h.register(new RoomBackupDomain(app));

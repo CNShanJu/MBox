@@ -1,0 +1,426 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MBox UI Kit · 基于现有 App 主题</title>
+<link rel="stylesheet" href="mbox-ui.css">
+<style>
+  .kit-top {
+    position: sticky; top: 0; z-index: 30;
+    display: flex; align-items: center; gap: 18px; flex-wrap: wrap;
+    padding: 16px 28px; background: rgba(12,13,17,.88);
+    border-bottom: 1px solid rgba(255,255,255,.09); backdrop-filter: blur(16px);
+  }
+  .kit-top .brand { display: flex; align-items: center; gap: 10px; }
+  .kit-top .logo { width: 30px; height: 30px; border-radius: 9px; background: var(--brand); color: var(--brand-contrast); display: grid; place-items: center; font-size: 13px; font-weight: 700; }
+  .kit-top h1 { margin: 0; font-size: 16px; font-weight: 600; color: #f2f4f9; }
+  .kit-top .sub { font-size: 11px; color: #8b95a7; margin-top: 2px; }
+  .kit-top .actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
+  .kit-top .theme-btn { border: 1px solid rgba(255,255,255,.14); background: #171a22; color: #cfd6e4; height: 30px; padding: 0 12px; border-radius: 16px; font-size: 11px; }
+  .kit-top .theme-btn.active { background: #f2f4f9; color: #171a22; border-color: #f2f4f9; }
+  .color-dot { width: 24px; height: 24px; border-radius: 50%; border: 2px solid transparent; box-shadow: 0 0 0 1px var(--line); }
+  .color-dot.on { border-color: var(--bg-body); box-shadow: 0 0 0 2px var(--highlight); }
+  .kit-wrap { max-width: 1320px; margin: 0 auto; padding: 26px 28px 60px; }
+  .kit-intro { color: #cfd6e4; font-size: 12.5px; line-height: 1.8; padding: 0 2px 8px; max-width: 920px; }
+  .kit-intro b { color: #fff; font-weight: 600; }
+  .kit-section { margin: 28px 0 0; padding: 22px; border-radius: 18px; background: var(--bg-body); border: 1px solid var(--line); }
+  .kit-section > h2 { margin: 0; font-size: 18px; font-weight: 600; letter-spacing: -.01em; }
+  .kit-section > .desc { margin: 5px 0 18px; color: var(--text-sub); font-size: 12px; line-height: 1.65; }
+  .kit-sub { margin: 20px 0 10px; color: var(--text-sub); font-size: 11px; letter-spacing: .06em; font-weight: 600; }
+  .kit-grid { display: grid; gap: 14px; }
+  .kit-grid.cols-2 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .kit-grid.cols-3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .kit-grid.cols-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+  .kit-item { padding: 14px; border-radius: 13px; background: var(--surface-card); border: 1px solid var(--line); min-width: 0; }
+  .kit-item .cap { margin-top: 10px; color: var(--text-hint); font-size: 10.5px; font-family: var(--mono); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .swatches { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; }
+  .swatch { border-radius: 12px; overflow: hidden; border: 1px solid var(--line); background: var(--surface-card); }
+  .swatch .color { height: 54px; }
+  .swatch .meta { padding: 8px 9px; }
+  .swatch .name { font-size: 11px; font-weight: 600; }
+  .swatch .val { font-family: var(--mono); font-size: 9.5px; color: var(--text-hint); margin-top: 2px; }
+  .type-row { display: flex; align-items: baseline; justify-content: space-between; gap: 18px; padding: 10px 0; border-bottom: 1px solid var(--line); }
+  .type-row:last-child { border-bottom: 0; }
+  .type-row .meta { font-family: var(--mono); font-size: 10px; color: var(--text-hint); white-space: nowrap; }
+  .nav-demo { display: flex; gap: 16px; flex-wrap: wrap; align-items: flex-end; }
+  .phone-nav { position: relative; width: 360px; height: 58px; border-radius: 12px; overflow: hidden; border: 1px solid var(--line); }
+  .phone-nav .bottom-nav { position: absolute; }
+  .rail-demo { width: 76px; height: 232px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-body); display: flex; flex-direction: column; align-items: center; padding: 10px 8px; gap: 3px; }
+  .rail-demo .nav-item { width: 56px; height: 46px; }
+  .rail-demo .nav-label { display: block; font-size: 9.5px; }
+  .sidebar-demo { width: 216px; height: 232px; border-radius: 12px; border: 1px solid var(--line); background: var(--bg-body); padding: 12px 10px; display: flex; flex-direction: column; gap: 3px; }
+  .sidebar-demo .brand { padding: 4px 8px 12px; }
+  .sidebar-demo .brand-name { display: inline; }
+  .sidebar-demo .nav-item { width: auto; height: 40px; flex-direction: row; justify-content: flex-start; padding: 0 10px; gap: 11px; font-size: 12.5px; }
+  .sidebar-demo .nav-label { display: inline; font-size: 12.5px; }
+  .table-demo { overflow: auto; border: 1px solid var(--line); border-radius: 12px; }
+  .web-frame { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; background: var(--bg-body); }
+  .web-frame .browser { display: flex; }
+  .web-frame .web-body { padding: 16px; }
+  .web-390 { width: 390px; max-width: 100%; }
+  .web-768 { width: 768px; max-width: 100%; }
+  .web-1280 { width: 100%; }
+  .note { padding: 12px 14px; border-radius: 10px; border: 1px dashed var(--line-strong); color: var(--text-sub); font-size: 11.5px; line-height: 1.7; }
+  @media (max-width: 900px) {
+    .kit-grid.cols-4 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kit-grid.cols-3 { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .swatches { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+    .kit-wrap { padding: 18px 14px 40px; }
+    .kit-top { padding: 12px 14px; }
+  }
+</style>
+</head>
+<body data-theme="dark">
+<header class="kit-top">
+  <div class="brand">
+    <div class="logo">M</div>
+    <div>
+      <h1>MBox UI Kit</h1>
+      <div class="sub">基于现有 App 主题 · 组件先行 · Web / LAN 可复用</div>
+    </div>
+  </div>
+  <div class="actions">
+    <button class="theme-btn" data-theme-btn="light">浅色</button>
+    <button class="theme-btn active" data-theme-btn="dark">深色</button>
+  </div>
+</header>
+
+<main class="kit-wrap">
+  <p class="kit-intro">
+    颜色/圆角来自现有主题 <b>bright/default.json</b> 与 <b>dark/default.json</b>，不是重设计探索稿。
+    所有组件只依赖 CSS 变量与语义 HTML，后续 LAN Web 可以直接复用同一套 token；Flutter 侧由 <b>aurora_ui</b> 提供同名组件，<b>mbox_theme_bridge</b> 负责映射。
+  </p>
+
+  <!-- Tokens -->
+  <section class="kit-section">
+    <h2>0. Tokens</h2>
+    <p class="desc">现有主题的 12 色 + 圆角组。组件里不写死颜色，全部走变量。</p>
+    <div class="swatches">
+      <div class="swatch"><div class="color" style="background:var(--bg-body)"></div><div class="meta"><div class="name">bg_body</div><div class="val">页面底</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--bg-surface)"></div><div class="meta"><div class="name">bg_surface</div><div class="val">页面/浮层共用面</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--brand)"></div><div class="meta"><div class="name">brand</div><div class="val">文字主色 / 主按钮</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--highlight)"></div><div class="meta"><div class="name">text_highlight</div><div class="val">链接 / 当前 Tab</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--success)"></div><div class="meta"><div class="name">success</div><div class="val">开关 / 完成</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--danger)"></div><div class="meta"><div class="name">danger</div><div class="val">危险操作</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--surface-card)"></div><div class="meta"><div class="name">surface_card</div><div class="val">72% 卡片面</div></div></div>
+      <div class="swatch"><div class="color" style="background:var(--surface-float)"></div><div class="meta"><div class="name">surface_float</div><div class="val">96%/100% 浮层面</div></div></div>
+    </div>
+    <div class="kit-sub">圆角</div>
+    <div class="demo-row">
+      <span class="tag">page 26</span><span class="tag">dialog 20</span><span class="tag">card 18</span>
+      <span class="tag">button 24</span><span class="tag">chip 17</span><span class="tag">thumb 12</span>
+    </div>
+  </section>
+
+  <!-- Typography -->
+  <section class="kit-section">
+    <h2>1. 字体层级</h2>
+    <p class="desc">现有 10/11/12/14/16/18/20/24/32 字号，字重 400/500/600/700。</p>
+    <div class="type-row"><div class="h1">强调标题</div><div class="meta">32 / 700</div></div>
+    <div class="type-row"><div class="h2">页面标题</div><div class="meta">24 / 600</div></div>
+    <div class="type-row"><div class="h3">详情标题</div><div class="meta">20 / 600</div></div>
+    <div class="type-row"><div class="h4">区块标题</div><div class="meta">16 / 600</div></div>
+    <div class="type-row"><div class="body">正文：影片名、说明、列表主文案</div><div class="meta">14 / 400</div></div>
+    <div class="type-row"><div class="small muted">次要：集数、来源、时间</div><div class="meta">12 / 400</div></div>
+    <div class="type-row"><div class="tiny hint">提示：角标、辅助说明</div><div class="meta">11 / 400</div></div>
+  </section>
+
+  <!-- Buttons -->
+  <section class="kit-section">
+    <h2>2. 按钮</h2>
+    <p class="desc">主按钮用 brand 实心 + 反色文字；次按钮描边；危险操作只在确认键用红底。</p>
+    <div class="kit-sub">尺寸</div>
+    <div class="demo-row">
+      <button class="btn btn-primary btn-lg">大按钮 48</button>
+      <button class="btn btn-primary">标准 44</button>
+      <button class="btn btn-primary btn-md">中 38</button>
+      <button class="btn btn-primary btn-sm">小 34</button>
+    </div>
+    <div class="kit-sub">类型</div>
+    <div class="demo-row">
+      <button class="btn btn-primary">确定</button>
+      <button class="btn btn-secondary">取消</button>
+      <button class="btn btn-ghost">纯文字</button>
+      <button class="btn btn-danger">删除</button>
+      <button class="btn btn-danger-line">危险入口</button>
+      <button class="btn btn-secondary" disabled>禁用</button>
+      <button class="btn btn-icon" aria-label="搜索">⌕</button>
+      <button class="btn btn-icon" aria-label="更多">⋯</button>
+    </div>
+    <div class="kit-item" style="margin-top:14px">
+      <div class="row">
+        <button class="btn btn-primary">主要</button>
+        <button class="btn btn-secondary">次要</button>
+        <span class="grow"></span>
+        <span class="spec">.btn .btn-primary/.btn-secondary</span>
+      </div>
+      <div class="cap">按钮高度 44；圆角 radius_btn 24；文字 15/500</div>
+    </div>
+  </section>
+
+  <!-- Inputs -->
+  <section class="kit-section">
+    <h2>3. 输入与搜索</h2>
+    <p class="desc">首页搜索条是 36dp 胶囊（radius_search 26）；普通输入框 44dp。</p>
+    <div class="kit-grid cols-2">
+      <div class="kit-item">
+        <div class="search"><span class="icon">⌕</span><input placeholder="搜索影片、演员、导演"><span class="icon">⌫</span></div>
+        <div class="cap">.search · 36dp · radius 26</div>
+      </div>
+      <div class="kit-item">
+        <div class="field"><label class="field-label">订阅地址</label><input class="input" placeholder="https://example.com/api.php/provide/vod"></div>
+        <div class="cap">.input · 44dp · radius 24</div>
+      </div>
+      <div class="kit-item">
+        <div class="field"><label class="field-label">备注</label><textarea class="textarea" placeholder="可选"></textarea></div>
+        <div class="cap">.textarea · radius 18</div>
+      </div>
+      <div class="kit-item">
+        <div class="field"><label class="field-label">解码方式</label><select class="select"><option>硬解优先</option><option>软解</option></select></div>
+        <div class="cap">.select · 原生 select，Web 可用</div>
+      </div>
+    </div>
+    <div class="kit-sub">步进 / 取色 / 侧抽屉 / Tooltip</div>
+    <div class="kit-grid cols-4">
+      <div class="kit-item">
+        <div class="row"><button class="btn btn-icon sm">−</button><span class="h4" style="min-width:24px;text-align:center">3</span><button class="btn btn-icon sm">＋</button></div>
+        <div class="cap">AStepper · 同时下载数</div>
+      </div>
+      <div class="kit-item">
+        <div class="row" style="gap:8px"><span class="color-dot on" style="background:#1f2937"></span><span class="color-dot" style="background:#1890ff"></span><span class="color-dot" style="background:#08ca2c"></span><span class="color-dot" style="background:#e5484d"></span><span class="color-dot" style="background:#f2f2f9"></span></div>
+        <div class="cap">AColorPicker · 12 色主题</div>
+      </div>
+      <div class="kit-item">
+        <div style="height:128px;border-radius:20px 0 0 20px;background:var(--surface-float);border:1px solid var(--line);padding:12px;display:flex;flex-direction:column;gap:8px">
+          <div class="between"><span class="h4">选集</span><span class="small muted">12 集</span></div>
+          <div class="episode-grid" style="grid-template-columns:repeat(5,1fr)"><button class="episode active">1</button><button class="episode">2</button><button class="episode">3</button><button class="episode">4</button><button class="episode">5</button><button class="episode">6</button><button class="episode">7</button><button class="episode">8</button><button class="episode">9</button><button class="episode">10</button></div>
+        </div>
+        <div class="cap">ASideSheet · 右侧抽屉</div>
+      </div>
+      <div class="kit-item">
+        <div class="toast" style="display:inline-flex">长按海报查看详情</div>
+        <div class="popover" style="margin-top:10px;width:150px"><button>重新加载</button><button>复制链接</button></div>
+        <div class="cap">ATooltip / AContextMenu</div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Chips -->
+  <section class="kit-section">
+    <h2>4. Chip / 分段 / 标签</h2>
+    <p class="desc">筛选、来源、集数、状态统一用 chip；选中态用 brand 实心。</p>
+    <div class="kit-sub">筛选 Chip</div>
+    <div class="demo-row">
+      <button class="chip selected">全部</button>
+      <button class="chip">电影</button>
+      <button class="chip">剧集</button>
+      <button class="chip">动漫</button>
+      <button class="chip soft">综艺</button>
+      <button class="chip sm">2026</button>
+    </div>
+    <div class="kit-sub">来源 / 状态 / 标签</div>
+    <div class="demo-row">
+      <span class="chip soft"><span class="dot"></span>非凡影视</span>
+      <span class="tag accent">更新至 12 集</span>
+      <span class="tag success">已完成</span>
+      <span class="tag danger">源失效</span>
+      <span class="tag">4K</span>
+      <span class="tag">HDR</span>
+    </div>
+    <div class="kit-sub">分段</div>
+    <div class="segmented"><button class="active">下载中</button><button>已完成</button></div>
+  </section>
+
+  <!-- Toggles -->
+  <section class="kit-section">
+    <h2>5. 开关 / 复选 / 单选 / 滑杆</h2>
+    <div class="kit-grid cols-4">
+      <div class="kit-item"><div class="row"><label class="switch"><input type="checkbox" checked><span class="track"></span><span class="thumb"></span></label><span class="body">仅 Wi-Fi 下载</span></div><div class="cap">.switch</div></div>
+      <div class="kit-item"><div class="row" style="gap:16px"><label class="check"><input type="checkbox" checked>多选</label><label class="check"><input type="checkbox">未选</label></div><div class="cap">.check</div></div>
+      <div class="kit-item"><div class="row" style="gap:16px"><label class="radio"><input type="radio" name="r" checked>硬解</label><label class="radio"><input type="radio" name="r">软解</label></div><div class="cap">.radio</div></div>
+      <div class="kit-item"><div class="slider"><input type="range" min="0" max="100" value="72"><span class="value">72%</span></div><div class="cap">.slider</div></div>
+    </div>
+  </section>
+
+  <!-- Navigation -->
+  <section class="kit-section">
+    <h2>6. 导航</h2>
+    <p class="desc">手机底栏 58dp；平板左侧 76dp 图标栏；PC 左侧 216px 完整侧栏。三者同一套 nav item。</p>
+    <div class="nav-demo">
+      <div>
+        <div class="phone-nav">
+          <nav class="bottom-nav">
+            <button class="item active"><span class="ico">⌂</span><span>首页</span></button>
+            <button class="item"><span class="ico">◉</span><span>直播</span></button>
+            <button class="item"><span class="ico">▦</span><span>片库</span></button>
+            <button class="item"><span class="ico">☺</span><span>我的</span></button>
+          </nav>
+        </div>
+        <div class="cap">手机 · bottom-nav</div>
+      </div>
+      <div>
+        <div class="rail-demo">
+          <div class="brand" style="padding:0 0 12px"><div class="logo">M</div></div>
+          <button class="nav-item active"><span class="ico">⌂</span><span class="nav-label">首页</span></button>
+          <button class="nav-item"><span class="ico">◉</span><span class="nav-label">直播</span></button>
+          <button class="nav-item"><span class="ico">▦</span><span class="nav-label">片库</span></button>
+          <button class="nav-item"><span class="ico">☺</span><span class="nav-label">我的</span></button>
+        </div>
+        <div class="cap">平板 · 76px rail</div>
+      </div>
+      <div>
+        <div class="sidebar-demo">
+          <div class="brand"><div class="logo">M</div><div class="brand-name">MBox</div></div>
+          <button class="nav-item active"><span class="ico">⌂</span><span class="nav-label">首页</span></button>
+          <button class="nav-item"><span class="ico">◉</span><span class="nav-label">直播</span></button>
+          <button class="nav-item"><span class="ico">▦</span><span class="nav-label">片库</span></button>
+          <button class="nav-item"><span class="ico">☺</span><span class="nav-label">我的</span></button>
+          <div class="side-foot">MBox 4.0 · 本地优先</div>
+        </div>
+        <div class="cap">PC · 216px sidebar</div>
+      </div>
+    </div>
+    <div class="kit-sub">标题栏与 Tabs</div>
+    <div class="kit-item">
+      <div class="titlebar" style="position:static;padding:0">
+        <button class="btn-icon sm" aria-label="返回">‹</button>
+        <div class="title">设置</div>
+        <div class="actions"><button class="btn-icon sm">⋯</button></div>
+      </div>
+      <div class="tabs" style="padding:0">
+        <button class="tab active">推荐</button><button class="tab">电影</button><button class="tab">剧集</button><button class="tab">动漫</button><button class="tab">综艺</button>
+      </div>
+      <div class="cap">.titlebar / .tabs .tab.active</div>
+    </div>
+  </section>
+
+  <!-- Cards -->
+  <section class="kit-section">
+    <h2>7. 卡片 / 海报 / 列表行</h2>
+    <p class="desc">海报 3:4，圆角 18；底部压一层黑渐变保证文字可读；角标只在左上。</p>
+    <div class="poster-grid" style="grid-template-columns:repeat(6,minmax(0,1fr))">
+      <div class="poster p1"><span class="badge">2026</span><span class="play">▶</span><div class="meta"><div class="name">漫长的季节</div><div class="note">更新至 12 集</div></div></div>
+      <div class="poster p2"><span class="badge">剧集</span><div class="meta"><div class="name">繁花</div><div class="note">全 30 集</div></div></div>
+      <div class="poster p3"><span class="badge">电影</span><div class="meta"><div class="name">宇宙探索编辑部</div><div class="note">HD</div></div></div>
+      <div class="poster p4"><span class="badge">动漫</span><div class="meta"><div class="name">灌篮高手</div><div class="note">1080P</div></div></div>
+      <div class="poster p5"><span class="badge">综艺</span><div class="meta"><div class="name">种地吧</div><div class="note">第 3 季</div></div></div>
+      <div class="poster p6"><span class="badge">4K</span><div class="meta"><div class="name">三体</div><div class="note">全 30 集</div></div></div>
+    </div>
+    <div class="kit-sub">继续观看 / 统计 / 列表行</div>
+    <div class="kit-grid cols-3">
+      <div class="continue-card"><div class="thumb p1"><div class="progress"><span style="width:46%"></span></div></div><div class="info"><div class="title">漫长的季节</div><div class="sub">第 6 集 · 剩 32 分钟</div></div></div>
+      <div class="stat-card"><div class="stat-label">本周观看</div><div class="stat-value">12.4<small>小时</small></div><div class="stat-delta">比上周 +18%</div></div>
+      <div class="group-card"><div class="list"><div class="list-row"><span class="label">播放设置</span><span class="value">硬解优先</span><span class="chev">›</span></div><div class="list-row"><span class="label">仅 Wi-Fi 下载</span><span class="switch"><input type="checkbox" checked><span class="track"></span><span class="thumb"></span></span></div></div></div>
+    </div>
+  </section>
+
+  <!-- Feedback -->
+  <section class="kit-section">
+    <h2>8. 浮层与反馈</h2>
+    <div class="kit-grid cols-3">
+      <div class="kit-item"><div class="dialog"><div class="dialog-head">恢复默认主题？</div><div class="dialog-body">当前自定义的 12 个颜色会被覆盖，此操作不可撤销。</div><div class="dialog-foot"><button class="btn btn-secondary">取消</button><button class="btn btn-danger">恢复</button></div></div><div class="cap">.dialog · radius 20</div></div>
+      <div class="kit-item"><div class="sheet"><div class="sheet-handle"></div><div style="padding:12px 16px 18px"><div class="h4">选集</div><div class="episode-grid" style="margin-top:10px"><button class="episode active">1</button><button class="episode">2</button><button class="episode">3</button><button class="episode">4</button><button class="episode">5</button><button class="episode">6</button><button class="episode">7</button><button class="episode">8</button><button class="episode">9</button><button class="episode">10</button></div></div></div><div class="cap">.sheet / .episode-grid</div></div>
+      <div class="kit-item"><div class="col" style="gap:14px"><div class="toast">已加入收藏</div><div class="popover"><button>重新加载</button><button>复制链接</button><button style="color:var(--danger)">删除</button></div><div class="row"><div class="progress-ring"></div><div class="col" style="gap:6px"><div class="small">下载中</div><div class="hint tiny">42.6 MB/s</div></div></div></div><div class="cap">.toast / .popover / .progress-ring</div></div>
+    </div>
+    <div class="kit-sub">空态 / 错误 / 骨架</div>
+    <div class="kit-grid cols-3">
+      <div class="kit-item"><div class="empty"><div class="glyph">▦</div><div class="h4">还没有收藏</div><div class="small muted">在详情页点收藏，会出现在这里</div></div><div class="cap">.empty</div></div>
+      <div class="kit-item"><div class="empty"><div class="glyph">!</div><div class="h4">源没有响应</div><div class="small muted">检查网络或换一个源</div><button class="btn btn-secondary btn-sm">重试</button></div><div class="cap">.empty + error</div></div>
+      <div class="kit-item"><div class="col" style="gap:9px"><div class="skeleton" style="height:14px;width:72%"></div><div class="skeleton" style="height:12px;width:48%"></div><div class="skeleton" style="height:96px;width:100%;border-radius:14px"></div></div><div class="cap">.skeleton</div></div>
+    </div>
+  </section>
+
+  <!-- Data -->
+  <section class="kit-section">
+    <h2>9. 表格与数据</h2>
+    <p class="desc">PC 用表格承载历史/下载；手机用列表行，不强行塞表格。</p>
+    <div class="table-demo">
+      <table class="table">
+        <thead><tr><th>影片</th><th>进度</th><th>来源</th><th>最近观看</th><th></th></tr></thead>
+        <tbody>
+          <tr><td>漫长的季节</td><td class="num">第 6 集 · 46%</td><td>非凡影视</td><td class="num">今天 14:20</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">继续</button></td></tr>
+          <tr><td>繁花</td><td class="num">第 12 集 · 82%</td><td>量子资源</td><td class="num">昨天 22:10</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">继续</button></td></tr>
+          <tr><td>三体</td><td class="num">已看完</td><td>非凡影视</td><td class="num">12-10</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">重看</button></td></tr>
+        </tbody>
+      </table>
+    </div>
+  </section>
+
+  <!-- Player -->
+  <section class="kit-section">
+    <h2>10. 播放器组件</h2>
+    <p class="desc">HUD 只做控件，不含具体引擎；控件颜色固定白/黑，不跟主题变，避免视频上不可读。</p>
+    <div class="player-stage" style="border-radius:14px;overflow:hidden">
+      <div class="hud">
+        <div class="hud-row"><button class="icon">‹</button><div><div class="title">漫长的季节 · 第 6 集</div><div class="sub">非凡影视 · 1080P</div></div><span style="flex:1"></span><button class="icon">⧉</button><button class="icon">⋯</button></div>
+        <div class="hud-row" style="justify-content:center"><button class="icon">⟲10</button><button class="icon" style="width:52px;height:52px;font-size:18px">▶</button><button class="icon">10⟳</button></div>
+        <div>
+          <div class="seek-row"><span>12:48</span><div class="seek"><span></span><i></i></div><span>45:20</span></div>
+          <div class="hud-row" style="margin-top:8px"><button class="icon">☰</button><span class="sub">选集</span><span style="flex:1"></span><span class="sub">1.0x</span><span class="sub">比例</span><button class="icon">⛶</button></div>
+        </div>
+      </div>
+      <div class="center-play">▶</div>
+    </div>
+    <div class="kit-sub">集数网格 / 进度</div>
+    <div class="kit-grid cols-2">
+      <div class="kit-item"><div class="episode-grid"><button class="episode active">1</button><button class="episode">2</button><button class="episode">3</button><button class="episode">4</button><button class="episode">5</button><button class="episode">6</button><button class="episode">7</button><button class="episode">8</button><button class="episode">9</button><button class="episode">10</button></div><div class="cap">.episode-grid / .episode.active</div></div>
+      <div class="kit-item"><div class="progress"><span style="width:64%"></span></div><div class="cap" style="margin-top:10px">.progress</div><div class="progress success" style="margin-top:12px"><span style="width:100%"></span></div><div class="cap" style="margin-top:10px">.progress.success</div></div>
+    </div>
+  </section>
+
+  <!-- Web -->
+  <section class="kit-section">
+    <h2>11. Web / LAN 复用</h2>
+    <p class="desc">同一套 CSS 变量与组件在 390 / 768 / 1280 三个宽度下都不依赖平台 API；LAN Web 可以直接用 <b>.search / .table / .btn / .chip</b>。</p>
+    <div class="kit-grid cols-2">
+      <div>
+        <div class="web-frame web-768">
+          <div class="browser"><div class="dots"><i></i><i></i><i></i></div><div class="url">http://192.168.1.8:8090</div></div>
+          <div class="web-body">
+            <div class="row" style="margin-bottom:12px"><div class="h4">局域网文件</div><span class="grow"></span><button class="btn btn-primary btn-sm">上传</button></div>
+            <div class="table-demo"><table class="table"><thead><tr><th>文件</th><th>大小</th><th></th></tr></thead><tbody><tr><td>备份-2026-12-12.zip</td><td class="num">182 MB</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">下载</button></td></tr><tr><td>主题-极光.json</td><td class="num">12 KB</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">下载</button></td></tr></tbody></table></div>
+          </div>
+        </div>
+        <div class="cap">768 · 平板 / Web</div>
+      </div>
+      <div>
+        <div class="web-frame web-390">
+          <div class="browser"><div class="dots"><i></i><i></i><i></i></div><div class="url">192.168.1.8:8090</div></div>
+          <div class="web-body">
+            <div class="search" style="margin-bottom:10px"><span class="icon">⌕</span><input placeholder="搜索文件"></div>
+            <div class="source-card"><div class="ico">◎</div><div class="grow"><div class="name">MBox 手机</div><div class="sub">已配对 · 同一 Wi-Fi</div></div><span class="tag success">在线</span></div>
+            <div class="drop" style="margin-top:10px"><div class="h4">拖入文件</div><div class="small muted">或点击选择</div></div>
+          </div>
+        </div>
+        <div class="cap">390 · 手机浏览器</div>
+      </div>
+    </div>
+    <div class="note" style="margin-top:14px">Web 复用边界：组件只用 CSS 变量、语义标签、标准 input/button/table；不依赖 Android 通道、Haptic、PiP。Flutter Web / 普通 H5 都能落地；Flutter 原生侧由 aurora_ui 提供同 token 的 Widget。</div>
+  </section>
+
+  <section class="kit-section">
+    <h2>12. 组件清单（实现顺序）</h2>
+    <div class="kit-grid cols-3">
+      <div class="kit-item"><div class="h4">基础</div><div class="small muted" style="margin-top:8px;line-height:2">AText · AIcon · AImage · ASurface · ADivider · ASkeleton · AProgress · ABadge · ATag</div></div>
+      <div class="kit-item"><div class="h4">操作</div><div class="small muted" style="margin-top:8px;line-height:2">AButton · AIconButton · AChip · ASegmented · ASwitch · ACheckbox · ARadio · ASlider · AStepper · AColorPicker</div></div>
+      <div class="kit-item"><div class="h4">容器</div><div class="small muted" style="margin-top:8px;line-height:2">ACard · AGroupCard · APoster · AListRow · ATable · AEmpty · AError</div></div>
+      <div class="kit-item"><div class="h4">导航</div><div class="small muted" style="margin-top:8px;line-height:2">ATitleBar · ABottomNav · ARail · ASidebar · ATabs · ABreadcrumb · APageDots</div></div>
+      <div class="kit-item"><div class="h4">浮层</div><div class="small muted" style="margin-top:8px;line-height:2">ADialog · AConfirm · ABottomSheet · ASideSheet · APopover · AContextMenu · ATooltip · AToast</div></div>
+      <div class="kit-item"><div class="h4"> MBox patterns</div><div class="small muted" style="margin-top:8px;line-height:2">MPosterCard · MHeroBanner · MStatTile · MHistoryRow · MFavoriteCard · MSourceBadge · MEpisodeGrid · MPlayerHud · MSeekBar</div></div>
+    </div>
+  </section>
+</main>
+
+<script>
+  document.querySelectorAll('[data-theme-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.body.dataset.theme = btn.dataset.themeBtn;
+      document.querySelectorAll('[data-theme-btn]').forEach(function (b) {
+        b.classList.toggle('active', b === btn);
+      });
+    });
+  });
+</script>
+</body>
+</html>
