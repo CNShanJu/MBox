@@ -186,8 +186,9 @@ app / feature
   (白 / 半透明黑 / 固定字面量),**禁止**把 `text_foreground`/`text_sub`/`btn_select_*`/`bg_float` 等主题色接进去 ——
   浅色主题下主题色压黑画面必然看不清。涉及 `player_vod_control_view.xml`、`dkplayer_layout_live_side.xml`、
   `dkplayer_layout_live_normal.xml`、`player_live_control_view.xml`、`dkplayer_layout_menu_view.xml` 等。
-  - **画面浮层背景统一为黑色**(2026-12 用户口径):双击快进快退、拖动进度、暂停/播放、音量亮度手势、
-    直播暂停与滑动提示,所有压在画面上的浮层底统一取 `player_overlay_bg`(`#B3000000`,70% 黑),
+  - **画面浮层背景统一为黑色**(2026-12 用户口径;2026-12-07 调淡):双击快进快退、拖动进度、暂停/播放、音量亮度手势、
+    直播暂停与滑动提示,所有压在画面上的浮层底统一取 `player_overlay_bg`(`#80000000`,50% 黑 —— 原 70% 被用户判"太黑",
+    只保留能压住亮画面的程度),
     内容(图标/文字/进度条)取纯白;双击浮层的扩散涟漪也用白色(`DoubleTapSeekFeedbackView.pulsePaint`),
     黑底上禁用黑色涟漪。手势音量/亮度提示为**单行胶囊**(图标 + 细进度条 + 百分比,
     实现见 `player/controller/GestureSlideHudView`),不要再拆成"文字一行、进度条另起一行"。

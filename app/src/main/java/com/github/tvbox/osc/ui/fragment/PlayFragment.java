@@ -134,6 +134,12 @@ public class PlayFragment extends BaseLazyFragment {
     private boolean browserCastEpisodesAvailable = true;
     private ImageView mPlayLoadErr;
     private View mPlayLoading;
+    /**
+     * 起播加载链是否仍在进行(含"转圈已交给控制器绘制、只留黑遮罩"的内核阶段)。
+     * 转圈的<b>视图可见性</b>不再代表加载状态:{@link #mPlayLoading} 在内核接管起播后就收起,
+     * 由控制器自己的 loading 按 PREPARING/BUFFERING 绘制,两块动画不得同时出现(用户口径 2026-12-07)。
+     */
+    private boolean mPlaybackLoadingActive;
     /** 起播/切集期间盖住上一集残影(见 activity_play.xml 的 play_load_cover) */
     private View mPlayLoadCover;
     private VodController mController;
@@ -658,7 +664,7 @@ public class PlayFragment extends BaseLazyFragment {
             String tip = err ? playbackErrorTip(msg) : msg;
             mPlayLoadTip.setText(tip);
             mPlayLoadTip.setVisibility(TextUtils.isEmpty(tip) ? View.GONE : View.VISIBLE);
-            mPlayLoading.setVisibility(View.GONE);
+            setStartupSpinnerVisible(false);
             mPlayLoadErr.setVisibility(err ? View.VISIBLE : View.GONE);
             if (err) updatePortTip(); else hidePortTip();
 
@@ -774,7 +780,7 @@ public class PlayFragment extends BaseLazyFragment {
             if (!isAdded() || mPlayLoadTip == null) return;
             mPlayLoadTip.setText("");
             mPlayLoadTip.setVisibility(View.GONE);
-            mPlayLoading.setVisibility(View.VISIBLE);
+            setStartupSpinnerVisible(true);
             mPlayLoadErr.setVisibility(View.GONE);
             if (mPlayLoadCover != null) mPlayLoadCover.setVisibility(View.VISIBLE);
             armLoadingWatchdog();
@@ -782,6 +788,26 @@ public class PlayFragment extends BaseLazyFragment {
             // 真要播不了,失败页会按"地址是否写死默认端口"补上那一行(用户口径 2026-11-20)。
             hidePortTip();
         });
+    }
+
+    /**
+     * 起播面板转圈的显隐,同时记录"加载链是否还在跑"。
+     * <p>
+     * <b>只允许一块加载动画同时出现在画面中央</b>:内核接管起播后画面转圈由播放器控制器绘制,
+     * 这里同步收起({@link #hideStartupSpinner()});加载链是否仍在进行由
+     * {@link #mPlaybackLoadingActive} 单独记录,看门狗不依赖视图可见性。
+     */
+    private void setStartupSpinnerVisible(boolean visible) {
+        mPlaybackLoadingActive = visible;
+        if (mPlayLoading != null) mPlayLoading.setVisibility(visible ? View.VISIBLE : View.GONE);
+    }
+
+    /**
+     * 只收起面板转圈,<b>不动</b>加载链标记:{@link #mPlaybackLoadingActive} 还要继续为看门狗服务,
+     * 内核起播后卡在 PREPARING 也该按超时给提示。
+     */
+    private void hideStartupSpinner() {
+        if (mPlayLoading != null) mPlayLoading.setVisibility(View.GONE);
     }
 
     /** 播放器已经出画/开始播放:撤掉起播遮罩,露出真实画面。 */
@@ -817,7 +843,7 @@ public class PlayFragment extends BaseLazyFragment {
     private void onLoadingWatchdog() {
         if (!isAdded() || mPlayLoadTip == null || mPlayLoading == null) return;
         // 已经起播或已出提示:看门狗无需干预(正常情况下 hideTip/非加载 setTip 已解除)
-        if (mPlayLoading.getVisibility() != View.VISIBLE) return;
+        if (!mPlaybackLoadingActive) return;
         // 内核已就绪时转圈只是陈旧显示，不放超时错误
         if (mPlaySession != null && mPlaySession.hasPreparedPlayback()) return;
         long armed = mWatchdogGeneration;
@@ -1148,7 +1174,7 @@ public class PlayFragment extends BaseLazyFragment {
         disarmLoadingWatchdog();
         mPlayLoadTip.setOnClickListener(null);
         mPlayLoadTip.setVisibility(View.GONE);
-        mPlayLoading.setVisibility(View.GONE);
+        setStartupSpinnerVisible(false);
         mPlayLoadErr.setVisibility(View.GONE);
         hidePlaybackCover();
         hidePortTip();
@@ -1934,6 +1960,10 @@ public class PlayFragment extends BaseLazyFragment {
                     // 起播统一经 PlayerSession(设进度键+URL+start;内核隔离入口)
                     if (mPlaySession != null) {
                         mPlaySession.play(finalUrl, progressKey, playbackHeaders);
+                        // 内核已接管:起播面板的转圈立刻收起,画面中央的加载动画改由控制器按
+                        // PREPARING/BUFFERING 绘制。两者都留就会同时出现两个转圈(用户口径 2026-12-07)。
+                        // 黑遮罩继续留着,直到首帧出画(STATE_PLAYING → hideTip)才撤。
+                        hideStartupSpinner();
                     }
                     mController.resetSpeed();
                     bindPlaybackSession(finalUrl); // playback 会话原型:观察当前内核状态/进度(仅日志,不驱动)
@@ -2666,7 +2696,7 @@ public class PlayFragment extends BaseLazyFragment {
             disarmLoadingWatchdog();
             mLoadingStage = "等待开启迅雷P2P播放通道";
             logPlaybackProgress(mLoadingStage);
-            mPlayLoading.setVisibility(View.GONE);
+            setStartupSpinnerVisible(false);
             mPlayLoadErr.setVisibility(View.VISIBLE);
             SpanUtils.with(mPlayLoadTip)
                     .append("该片源需要开启「迅雷P2P播放」通道，")
@@ -2742,7 +2772,7 @@ public class PlayFragment extends BaseLazyFragment {
         requireActivity().runOnUiThread(() -> {
             if (!isCurrentPlayback(generation) || !isAdded() || mPlayLoadTip == null) return;
             disarmLoadingWatchdog();
-            mPlayLoading.setVisibility(View.GONE);
+            setStartupSpinnerVisible(false);
             mPlayLoadErr.setVisibility(View.VISIBLE);
             mPlayLoadTip.setOnClickListener(null);
             SpanUtils.with(mPlayLoadTip)

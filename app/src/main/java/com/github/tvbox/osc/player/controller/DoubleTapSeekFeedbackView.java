@@ -23,8 +23,8 @@ import com.github.tvbox.osc.R;
 /** 只绘制双击反馈，不接管触摸；曲边遮罩与命中区使用同一轮廓。 */
 public final class DoubleTapSeekFeedbackView extends View {
     private static final long SHOW_MS = 1000L;
-    /** 涟漪时长:浮层改黑后白涟漪对比更强,略放长到 720ms 让扩散过程看得清 */
-    private static final long PULSE_MS = 720L;
+    /** 涟漪时长:浮层改黑后白涟漪对比够强,600ms 既看得清扩散又不会拖沓 */
+    private static final long PULSE_MS = 600L;
     private final Path zonePath = new Path();
     private final RectF zoneOval = new RectF();
     private final Paint shadePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
