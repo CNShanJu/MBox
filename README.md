@@ -166,11 +166,12 @@ export JAVA_HOME=/path/to/jdk17
 
 ## 文档导航
 
-全部文档的索引与存放规则见 [doc/README.md](doc/README.md)，按性质分五个子目录：
+全部文档的索引与存放规则见 [doc/README.md](doc/README.md)，按性质分六个子目录：
 
 | 目录 | 内容 | 主要文档 |
 | --- | --- | --- |
-| [architecture](doc/architecture/) | 架构、模块边界、设计方案 | [ARCHITECTURE.md](doc/architecture/ARCHITECTURE.md)、[项目目录结构.md](doc/architecture/项目目录结构.md)、[项目全景脑图.md](doc/architecture/项目全景脑图.md)、[自定义主题设计.md](doc/architecture/自定义主题设计.md) |
+| [design](doc/design/) | 页面与组件设计稿、UI Kit | [MBox-UI-Kit.html](doc/design/MBox-UI-Kit.html)、[MBox-Pages.html](doc/design/MBox-Pages.html)、[README.md](doc/design/README.md) |
+| [architecture](doc/architecture/) | 架构、模块边界、设计方案 | [ARCHITECTURE.md](doc/architecture/ARCHITECTURE.md)、[项目目录结构.md](doc/architecture/项目目录结构.md)、[项目全景脑图.md](doc/architecture/项目全景脑图.md)、[自定义主题设计.md](doc/architecture/自定义主题设计.md)、[Flutter架构设计.md](doc/architecture/Flutter架构设计.md)、[Flutter插件系统设计.md](doc/architecture/Flutter插件系统设计.md) |
 | [status](doc/status/) | 现状基线、差距审计、改造评估 | [项目状态速查.md](doc/status/项目状态速查.md)、[全量功能链路清单.md](doc/status/全量功能链路清单.md)、[后续改造评估.md](doc/status/后续改造评估.md) |
 | [features](doc/features/) | 单功能机制与排查 | [接口解析.md](doc/features/接口解析.md)、[直播说明.md](doc/features/直播说明.md)、[开屏海报.md](doc/features/开屏海报.md) |
 | [release](doc/release/) | 更新说明（发版唯一来源） | [release-notes.md](doc/release/release-notes.md) |

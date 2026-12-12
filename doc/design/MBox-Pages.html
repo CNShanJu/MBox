@@ -1,0 +1,596 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>MBox 页面设计稿 · 手机 / 平板 / PC</title>
+<link rel="stylesheet" href="mbox-ui.css">
+<style>
+  .pages-top {
+    position: sticky; top: 0; z-index: 50;
+    display: flex; flex-wrap: wrap; align-items: center; gap: 12px 18px;
+    padding: 14px 24px; background: rgba(12,13,17,.9);
+    border-bottom: 1px solid rgba(255,255,255,.09); backdrop-filter: blur(16px);
+  }
+  .pages-top .brand { display: flex; align-items: center; gap: 9px; color: #f2f4f9; }
+  .pages-top .logo { width: 28px; height: 28px; border-radius: 8px; background: #f2f4f9; color: #171a22; display: grid; place-items: center; font-weight: 700; font-size: 12px; }
+  .pages-top h1 { margin: 0; font-size: 15px; font-weight: 600; }
+  .pages-top .sub { color: #8b95a7; font-size: 10.5px; margin-top: 1px; }
+  .pages-top .group { display: flex; align-items: center; gap: 6px; }
+  .pages-top label { color: #8b95a7; font-size: 10.5px; margin-right: 2px; }
+  .pages-top select, .pages-top button {
+    height: 30px; border-radius: 15px; border: 1px solid rgba(255,255,255,.14);
+    background: transparent; color: #cfd6e4; font-size: 11px; padding: 0 11px;
+  }
+  .pages-top select { background: #171a22; }
+  .pages-top button.active { background: #f2f4f9; border-color: #f2f4f9; color: #171a22; }
+  .pages-top .spacer { flex: 1; }
+  .stage { min-height: calc(100vh - 62px); display: grid; place-items: center; padding: 24px; overflow: auto; }
+
+  /* 页面内布局（组件之外只放布局，不重复定义视觉） */
+  .continue-row { display: grid; grid-template-columns: 1fr; gap: 10px; }
+  .detail-split { display: flex; flex-direction: column; gap: 16px; }
+  .live-layout { display: flex; flex-direction: column; }
+  .settings-grid { grid-template-columns: 1fr; }
+  .download-list { display: flex; flex-direction: column; gap: 10px; }
+  .pc-only { display: none; }
+  .player-page .stage-wrap { aspect-ratio: 16/9; }
+  @container (min-width: 700px) {
+    .continue-row { grid-template-columns: 1fr 1fr; }
+    .settings-grid { grid-template-columns: 1fr 1fr; }
+    .download-list { display: grid; grid-template-columns: 1fr 1fr; }
+    .player-page .below { max-width: 900px; margin-left: auto; margin-right: auto; }
+  }
+  @container (min-width: 900px) {
+    .detail-split { display: grid; grid-template-columns: 1.05fr .95fr; gap: 24px; align-items: start; }
+    .detail-split .detail-hero { border-radius: var(--radius-page); }
+    .live-layout { display: grid; grid-template-columns: 168px minmax(0, 1fr) 220px; gap: 14px; padding: 0 24px 24px; align-items: start; }
+    .live-layout .live-player { border-radius: var(--radius-card); overflow: hidden; }
+    .live-layout .channel-card { margin: 0; }
+    .live-layout .channel-list { grid-template-columns: 1fr; padding: 0; }
+    .lan-body { grid-template-columns: 1fr 300px; }
+  }
+  @container (min-width: 1100px) {
+    .pc-only { display: block; }
+    .phone-only { display: none; }
+    .settings-grid { grid-template-columns: 1fr 1fr; gap: 16px; }
+    .player-page .stage-wrap { max-height: 62vh; }
+  }
+  @container (max-width: 899px) {
+    .lan-body { grid-template-columns: 1fr; }
+  }
+  .player-page .below .section-head { margin-top: 18px; }
+  .screen[data-page="player"] .app-main { overflow-y: auto; }
+  .device[data-device="phone-land"] .player-page { height: 100%; }
+  .device[data-device="phone-land"] .player-page .stage-wrap { height: 100%; aspect-ratio: auto; }
+  .device[data-device="phone-land"] .player-page .below { display: none; }
+  .device[data-device="phone-land"] .app-main { padding: 0; }
+  .device[data-device="phone-land"] .page { overflow: hidden; }
+
+  .detail-actions { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; margin: 14px 0 16px; }
+  .detail-actions .action { border: 0; background: transparent; color: var(--text-main); display: flex; flex-direction: column; align-items: center; gap: 5px; font-size: 11px; padding: 8px 0; border-radius: 12px; }
+  .detail-actions .action:hover { background: color-mix(in srgb, var(--text-main) 6%, transparent); }
+  .detail-actions .ico { font-size: 18px; }
+  .meta-line { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 8px; color: var(--text-sub); font-size: 12px; }
+  .source-line { display: flex; align-items: center; gap: 8px; margin: 12px 0; }
+  .episode-panel { padding: 14px; border-radius: var(--radius-card); background: var(--surface-card); border: 1px solid var(--line); }
+  .episode-panel .episode-grid { grid-template-columns: repeat(5, minmax(0, 1fr)); }
+  .player-side { display: none; }
+  @container (min-width: 1100px) {
+  }
+</style>
+</head>
+<body data-theme="dark">
+<header class="pages-top">
+  <div class="brand">
+    <div class="logo">M</div>
+    <div>
+      <h1>MBox 页面设计稿</h1>
+      <div class="sub">基于现有主题 · 手机 / 平板 / PC · 组件拼装</div>
+    </div>
+  </div>
+  <div class="group"><label>页面</label>
+    <select id="pageSelect">
+      <option value="home">首页</option>
+      <option value="live">直播</option>
+      <option value="library">片库</option>
+      <option value="profile">我的</option>
+      <option value="detail">详情</option>
+      <option value="player">播放器</option>
+      <option value="search">搜索</option>
+      <option value="history">观看历史</option>
+      <option value="favorites">收藏</option>
+      <option value="downloads">下载</option>
+      <option value="sources">源管理</option>
+      <option value="settings">设置</option>
+      <option value="lan-web">局域网 Web</option>
+    </select>
+  </div>
+  <div class="group"><label>设备</label>
+    <button data-device-btn="phone" class="active">手机</button>
+    <button data-device-btn="phone-land">手机横屏</button>
+    <button data-device-btn="tablet">平板</button>
+    <button data-device-btn="pc">PC</button>
+  </div>
+  <div class="group"><label>主题</label>
+    <button data-theme-btn="light">浅色</button>
+    <button data-theme-btn="dark" class="active">深色</button>
+  </div>
+</header>
+
+<main class="stage">
+  <div class="device" id="device" data-device="phone">
+    <div class="browser"><div class="dots"><i></i><i></i><i></i></div><div class="url">http://192.168.1.8:8090</div></div>
+    <div class="screen" id="screen" data-page="home">
+      <aside class="sidebar">
+        <div class="brand"><div class="logo">M</div><div class="brand-name">MBox</div></div>
+        <nav class="nav">
+          <button class="nav-item active" data-goto="home"><span class="ico">⌂</span><span class="nav-label">首页</span></button>
+          <button class="nav-item" data-goto="live"><span class="ico">◉</span><span class="nav-label">直播</span></button>
+          <button class="nav-item" data-goto="library"><span class="ico">▦</span><span class="nav-label">片库</span></button>
+          <button class="nav-item" data-goto="profile"><span class="ico">☺</span><span class="nav-label">我的</span></button>
+          <button class="nav-item" data-goto="history"><span class="ico">◷</span><span class="nav-label">历史</span></button>
+          <button class="nav-item" data-goto="downloads"><span class="ico">⇩</span><span class="nav-label">下载</span></button>
+          <button class="nav-item" data-goto="settings"><span class="ico">⚙</span><span class="nav-label">设置</span></button>
+        </nav>
+        <div class="side-foot">MBox 4.0 · 本地优先</div>
+      </aside>
+
+      <main class="app-main">
+        <!-- HOME -->
+        <section class="page active" data-page="home">
+          <div class="home-head">
+            <div class="brandline"><div class="logo">M</div><div class="app-name">MBox</div><span class="source-pill">非凡影视 ⌄</span></div>
+            <button class="search" style="border:0"><span class="icon">⌕</span><span class="grow" style="text-align:left">搜索影片</span></button>
+            <button class="icon-btn" aria-label="收藏">♡</button>
+            <button class="icon-btn" aria-label="历史">◷</button>
+          </div>
+          <div class="tabs home-tabs">
+            <button class="tab active">推荐</button><button class="tab">电影</button><button class="tab">剧集</button><button class="tab">动漫</button><button class="tab">综艺</button>
+          </div>
+          <div class="page-pad">
+            <div class="section-head"><div class="section-title">继续观看</div><span class="section-more">全部 ›</span></div>
+            <div class="continue-row">
+              <div class="continue-card"><div class="thumb p1"><div class="progress"><span style="width:46%"></span></div></div><div class="info"><div class="title">漫长的季节</div><div class="sub">第 6 集 · 剩 32 分钟</div></div></div>
+              <div class="continue-card"><div class="thumb p2"><div class="progress"><span style="width:78%"></span></div></div><div class="info"><div class="title">繁花</div><div class="sub">第 12 集 · 剩 8 分钟</div></div></div>
+            </div>
+            <div class="section-head"><div class="section-title">本周热门</div><span class="section-more">换一批 ↻</span></div>
+            <div class="poster-grid">
+              <div class="poster p1"><span class="badge">2026</span><span class="play">▶</span><div class="meta"><div class="name">漫长的季节</div><div class="note">更新至 12 集</div></div></div>
+              <div class="poster p2"><span class="badge">剧集</span><div class="meta"><div class="name">繁花</div><div class="note">全 30 集</div></div></div>
+              <div class="poster p3"><span class="badge">电影</span><div class="meta"><div class="name">宇宙探索编辑部</div><div class="note">HD</div></div></div>
+              <div class="poster p4"><span class="badge">动漫</span><div class="meta"><div class="name">灌篮高手</div><div class="note">1080P</div></div></div>
+              <div class="poster p5"><span class="badge">综艺</span><div class="meta"><div class="name">种地吧</div><div class="note">第 3 季</div></div></div>
+              <div class="poster p6"><span class="badge">4K</span><div class="meta"><div class="name">三体</div><div class="note">全 30 集</div></div></div>
+              <div class="poster p7"><span class="badge">电影</span><div class="meta"><div class="name">奥本海默</div><div class="note">4K HDR</div></div></div>
+              <div class="poster p8"><span class="badge">动漫</span><div class="meta"><div class="name">海贼王</div><div class="note">更新至 1100</div></div></div>
+              <div class="poster p1"><span class="badge">剧集</span><div class="meta"><div class="name">狂飙</div><div class="note">全 39 集</div></div></div>
+              <div class="poster p2"><span class="badge">电影</span><div class="meta"><div class="name">沙丘 2</div><div class="note">4K HDR</div></div></div>
+              <div class="poster p3"><span class="badge">剧集</span><div class="meta"><div class="name">庆余年 2</div><div class="note">全 36 集</div></div></div>
+              <div class="poster p4"><span class="badge">动漫</span><div class="meta"><div class="name">咒术回战</div><div class="note">更新至 24</div></div></div>
+            </div>
+            <div class="empty" style="padding-bottom:10px"><div class="small hint">已经到底了 · 切换分类继续浏览</div></div>
+          </div>
+        </section>
+
+        <!-- LIVE -->
+        <section class="page" data-page="live">
+          <div class="titlebar"><div class="title">直播</div><div class="actions"><button class="btn-icon sm">↻</button><button class="btn-icon sm">⧉</button><button class="btn-icon sm">⚙</button></div></div>
+          <div class="live-layout">
+            <div class="col" style="gap:8px;padding:0 16px 12px">
+              <div class="small muted" style="padding:0 2px">分组</div>
+              <button class="chip selected" style="justify-content:flex-start">全部频道</button>
+              <button class="chip" style="justify-content:flex-start">央视</button>
+              <button class="chip" style="justify-content:flex-start">卫视</button>
+              <button class="chip" style="justify-content:flex-start">地方</button>
+              <button class="chip" style="justify-content:flex-start">体育</button>
+            </div>
+            <div class="col" style="gap:0;min-width:0">
+              <div class="live-player">
+                <div class="hud">
+                  <div class="hud-row"><span class="tag danger">LIVE</span><div><div class="title">CCTV-5 体育</div><div class="sub">线路 1 / 3 · 1080P</div></div><span style="flex:1"></span><button class="icon">⧉</button></div>
+                  <div class="hud-row" style="justify-content:center"><button class="icon">‹</button><button class="icon" style="width:48px;height:48px">▶</button><button class="icon">›</button></div>
+                  <div class="hud-row"><span class="sub">上一频道</span><span style="flex:1"></span><span class="sub">下一频道</span></div>
+                </div>
+                <div class="center-play">▶</div>
+              </div>
+              <div class="channel-card">
+                <div class="between"><div><div class="h4">CCTV-5 体育</div><div class="small muted" style="margin-top:4px">10 · 线路 1/3 · 当前节目：NBA 常规赛</div></div><span class="tag success">流畅</span></div>
+                <div class="progress" style="margin-top:10px"><span style="width:62%"></span></div>
+              </div>
+              <div class="section-head" style="padding:0 16px"><div class="section-title">频道</div><span class="section-more">8 个</span></div>
+              <div class="channel-list">
+                <div class="channel active"><span class="no">10</span><span class="grow">CCTV-5 体育</span><span class="tiny hint">线路 1</span></div>
+                <div class="channel"><span class="no">11</span><span class="grow">CCTV-6 电影</span></div>
+                <div class="channel"><span class="no">12</span><span class="grow">湖南卫视</span></div>
+                <div class="channel"><span class="no">13</span><span class="grow">东方卫视</span></div>
+                <div class="channel"><span class="no">14</span><span class="grow">北京卫视</span></div>
+                <div class="channel"><span class="no">15</span><span class="grow">广东体育</span></div>
+                <div class="channel"><span class="no">16</span><span class="grow">凤凰中文</span></div>
+                <div class="channel"><span class="no">17</span><span class="grow">CCTV-13 新闻</span></div>
+              </div>
+            </div>
+            <div class="col" style="gap:8px;padding:0 16px 12px">
+              <div class="small muted" style="padding:0 2px">节目单</div>
+              <div class="group-card"><div class="list">
+                <div class="list-row"><span class="label">14:00 NBA 常规赛</span><span class="tag danger">直播</span></div>
+                <div class="list-row"><span class="label">16:30 体育新闻</span><span class="value">16:30</span></div>
+                <div class="list-row"><span class="label">18:00 足球之夜</span><span class="value">18:00</span></div>
+                <div class="list-row"><span class="label">20:00 CBA 联赛</span><span class="value">20:00</span></div>
+              </div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LIBRARY -->
+        <section class="page" data-page="library">
+          <div class="titlebar"><div class="title">片库</div><div class="actions"><button class="btn-icon sm">⌕</button><button class="btn-icon sm">▤</button></div></div>
+          <div class="page-pad">
+            <div class="demo-row" style="margin-bottom:14px">
+              <button class="chip selected">全部</button><button class="chip">电影</button><button class="chip">剧集</button><button class="chip">动漫</button><button class="chip">综艺</button><button class="chip">纪录片</button>
+            </div>
+            <div class="demo-row" style="margin-bottom:14px">
+              <button class="chip sm">类型 ⌄</button><button class="chip sm">地区 ⌄</button><button class="chip sm">年份 ⌄</button><button class="chip sm">排序 ⌄</button>
+            </div>
+            <div class="poster-grid">
+              <div class="poster p1"><span class="badge">2026</span><div class="meta"><div class="name">漫长的季节</div><div class="note">剧集</div></div></div>
+              <div class="poster p2"><div class="meta"><div class="name">繁花</div><div class="note">剧集</div></div></div>
+              <div class="poster p3"><div class="meta"><div class="name">宇宙探索编辑部</div><div class="note">电影</div></div></div>
+              <div class="poster p4"><div class="meta"><div class="name">灌篮高手</div><div class="note">动漫</div></div></div>
+              <div class="poster p5"><div class="meta"><div class="name">种地吧</div><div class="note">综艺</div></div></div>
+              <div class="poster p6"><div class="meta"><div class="name">三体</div><div class="note">剧集</div></div></div>
+              <div class="poster p7"><div class="meta"><div class="name">奥本海默</div><div class="note">电影</div></div></div>
+              <div class="poster p8"><div class="meta"><div class="name">海贼王</div><div class="note">动漫</div></div></div>
+              <div class="poster p1"><div class="meta"><div class="name">狂飙</div><div class="note">剧集</div></div></div>
+            </div>
+            <div class="row" style="justify-content:center;margin-top:18px"><button class="btn btn-secondary btn-sm">加载更多</button></div>
+          </div>
+        </section>
+
+        <!-- PROFILE -->
+        <section class="page" data-page="profile">
+          <div class="titlebar"><div class="title">我的</div><div class="actions"><button class="btn-icon sm">⚙</button></div></div>
+          <div class="profile-head">
+            <div class="avatar">M</div>
+            <div class="grow"><div class="h3">本地用户</div><div class="small muted" style="margin-top:4px">数据只存在这台设备</div></div>
+            <span class="tag">无账号</span>
+          </div>
+          <div class="page-pad">
+            <div class="quick-grid">
+              <button class="quick"><span class="ico">◷</span>观看历史</button>
+              <button class="quick"><span class="ico">♡</span>收藏</button>
+              <button class="quick"><span class="ico">⇩</span>下载</button>
+              <button class="quick"><span class="ico">▣</span>本地视频</button>
+              <button class="quick"><span class="ico">◈</span>插件</button>
+              <button class="quick"><span class="ico">⚙</span>设置</button>
+            </div>
+            <div class="section-head"><div class="section-title">观看数据</div><span class="section-more">本周</span></div>
+            <div class="kit-grid cols-3" style="display:grid;grid-template-columns:repeat(3,1fr);gap:10px">
+              <div class="stat-card"><div class="stat-label">本周观看</div><div class="stat-value">12.4<small>小时</small></div><div class="stat-delta">+18%</div></div>
+              <div class="stat-card"><div class="stat-label">连续观看</div><div class="stat-value">6<small>天</small></div><div class="stat-delta">保持</div></div>
+              <div class="stat-card"><div class="stat-label">完成率</div><div class="stat-value">78<small>%</small></div><div class="stat-delta">+4%</div></div>
+            </div>
+            <div class="section-head"><div class="section-title">播放与下载</div></div>
+            <div class="group-card"><div class="list">
+              <div class="list-row"><span class="label">默认播放器</span><span class="value">Media3</span><span class="chev">›</span></div>
+              <div class="list-row"><span class="label">仅 Wi-Fi 下载</span><span class="switch"><input type="checkbox" checked><span class="track"></span><span class="thumb"></span></span></div>
+              <div class="list-row"><span class="label">下载目录</span><span class="value">MBox/Download</span><span class="chev">›</span></div>
+            </div></div>
+          </div>
+        </section>
+
+        <!-- DETAIL -->
+        <section class="page" data-page="detail">
+          <div class="titlebar"><button class="btn-icon sm">←</button><div class="title">详情</div><div class="actions"><button class="btn-icon sm">···</button></div></div>
+          <div class="page-pad">
+            <div class="detail-split">
+              <div>
+                <div class="detail-hero"><button class="play">▶</button></div>
+                <div class="between" style="align-items:flex-start">
+                  <div class="detail-title">漫长的季节</div>
+                  <div class="score">9.4</div>
+                </div>
+                <div class="meta-line" style="margin-top:8px"><span>2023</span><span>·</span><span>剧集</span><span>·</span><span>全 12 集</span><span>·</span><span>45 分钟</span><span class="tag">4K</span><span class="tag">HDR</span></div>
+                <div class="source-line"><button class="chip soft">非凡影视 ⌄</button><span class="tag success"><span class="dot"></span>正常</span><span class="grow"></span><span class="small muted">换源</span></div>
+                <div class="detail-actions">
+                  <button class="action"><span class="ico">♡</span>收藏</button>
+                  <button class="action"><span class="ico">⇩</span>下载</button>
+                  <button class="action"><span class="ico">⧉</span>投屏</button>
+                  <button class="action"><span class="ico">↗</span>分享</button>
+                </div>
+                <div class="tabs" style="padding:0;margin-bottom:12px"><button class="tab active">选集</button><button class="tab">简介</button><button class="tab">相关</button></div>
+                <div class="episode-panel">
+                  <div class="between" style="margin-bottom:10px"><div class="h4">选集</div><span class="small muted">共 12 集 · 正序</span></div>
+                  <div class="episode-grid"><button class="episode active">1</button><button class="episode">2</button><button class="episode">3</button><button class="episode">4</button><button class="episode">5</button><button class="episode">6</button><button class="episode">7</button><button class="episode">8</button><button class="episode">9</button><button class="episode">10</button><button class="episode">11</button><button class="episode">12</button></div>
+                </div>
+                <div class="group-card" style="margin-top:14px"><div class="group-title">简介</div><div style="padding:8px 16px 16px" class="small muted">桦林这座小城，三个老人，一桩跨越二十年的旧案。沿着季节的缝隙，把被时间掩埋的答案一点点找回来。</div></div>
+              </div>
+              <div>
+                <div class="section-head" style="margin-top:0"><div class="section-title">相关推荐</div><span class="section-more">更多</span></div>
+                <div class="poster-grid" style="grid-template-columns:repeat(2,1fr)">
+                  <div class="poster p2"><div class="meta"><div class="name">繁花</div><div class="note">剧集</div></div></div>
+                  <div class="poster p3"><div class="meta"><div class="name">宇宙探索编辑部</div><div class="note">电影</div></div></div>
+                  <div class="poster p6"><div class="meta"><div class="name">三体</div><div class="note">剧集</div></div></div>
+                  <div class="poster p7"><div class="meta"><div class="name">奥本海默</div><div class="note">电影</div></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- PLAYER -->
+        <section class="page" data-page="player">
+          <div class="player-page">
+            <div class="stage-wrap">
+              <div class="hud">
+                <div class="hud-row"><button class="icon">‹</button><div><div class="title">漫长的季节 · 第 6 集</div><div class="sub">非凡影视 · 1080P · 硬解</div></div><span style="flex:1"></span><button class="icon">⧉</button><button class="icon">⋯</button></div>
+                <div class="hud-row" style="justify-content:center"><button class="icon">⟲10</button><button class="icon" style="width:52px;height:52px;font-size:18px">▶</button><button class="icon">10⟳</button></div>
+                <div>
+                  <div class="seek-row"><span>12:48</span><div class="seek"><span></span><i></i></div><span>45:20</span></div>
+                  <div class="hud-row" style="margin-top:8px"><button class="icon">☰</button><span class="sub">选集</span><span style="flex:1"></span><span class="sub">1.0x</span><span class="sub">比例</span><button class="icon">⛶</button></div>
+                </div>
+              </div>
+              <div class="center-play">▶</div>
+            </div>
+            <div class="below">
+              <div class="between"><div><div class="h4">漫长的季节 · 第 6 集</div><div class="small muted" style="margin-top:4px">非凡影视 · 1080P · 硬解 · 已看 46%</div></div><span class="tag success">正常</span></div>
+              <div class="section-head"><div class="section-title">选集</div><span class="section-more">12 集</span></div>
+              <div class="episode-grid"><button class="episode active">1</button><button class="episode">2</button><button class="episode">3</button><button class="episode">4</button><button class="episode">5</button><button class="episode">6</button><button class="episode">7</button><button class="episode">8</button><button class="episode">9</button><button class="episode">10</button><button class="episode">11</button><button class="episode">12</button></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SEARCH -->
+        <section class="page" data-page="search">
+          <div class="search-top">
+            <button class="btn-icon sm">‹</button>
+            <div class="search grow"><span class="icon">⌕</span><input value="漫长" placeholder="搜索影片、演员"><span class="icon">✕</span></div>
+            <button class="btn btn-primary btn-sm">搜索</button>
+          </div>
+          <div class="page-pad">
+            <div class="section-head" style="margin-top:8px"><div class="section-title">搜索历史</div><span class="section-more">清空</span></div>
+            <div class="demo-row"><span class="chip sm">漫长的季节</span><span class="chip sm">繁花</span><span class="chip sm">三体</span><span class="chip sm">奥本海默</span></div>
+            <div class="section-head"><div class="section-title">热门搜索</div><span class="section-more">更多</span></div>
+            <div class="group-card"><div class="list">
+              <div class="list-row"><span class="tiny hint" style="width:22px">01</span><span class="label">漫长的季节</span><span class="tag accent">剧集</span></div>
+              <div class="list-row"><span class="tiny hint" style="width:22px">02</span><span class="label">繁花</span><span class="tag accent">剧集</span></div>
+              <div class="list-row"><span class="tiny hint" style="width:22px">03</span><span class="label">三体</span><span class="tag">科幻</span></div>
+              <div class="list-row"><span class="tiny hint" style="width:22px">04</span><span class="label">奥本海默</span><span class="tag">电影</span></div>
+            </div></div>
+            <div class="result-group">
+              <div class="result-head"><span class="dot"></span><span>非凡影视</span><span class="hint">· 6 个结果</span></div>
+              <div class="poster-grid">
+                <div class="poster p1"><div class="meta"><div class="name">漫长的季节</div><div class="note">全 12 集</div></div></div>
+                <div class="poster p2"><div class="meta"><div class="name">漫长的告白</div><div class="note">电影</div></div></div>
+                <div class="poster p3"><div class="meta"><div class="name">漫长的夜晚</div><div class="note">剧集</div></div></div>
+              </div>
+            </div>
+            <div class="result-group">
+              <div class="result-head"><span class="dot" style="background:var(--highlight)"></span><span>量子资源</span><span class="hint">· 3 个结果</span></div>
+              <div class="poster-grid">
+                <div class="poster p4"><div class="meta"><div class="name">漫长的季节</div><div class="note">4K</div></div></div>
+                <div class="poster p5"><div class="meta"><div class="name">漫长的告别</div><div class="note">电影</div></div></div>
+              </div>
+            </div>
+          </div>
+        </section>
+
+        <!-- HISTORY -->
+        <section class="page" data-page="history">
+          <div class="titlebar"><button class="btn-icon sm">‹</button><div class="title">观看历史</div><div class="actions"><button class="btn-icon sm" style="color:var(--danger)">⌫</button></div></div>
+          <div class="page-pad">
+            <div class="demo-row" style="margin-bottom:8px"><button class="chip selected">全部</button><button class="chip">未看完</button><button class="chip">已看完</button><button class="chip">多选</button></div>
+            <div class="phone-only">
+              <div class="section-head"><div class="section-title">今天</div><span class="section-more">3 条</span></div>
+              <div class="group-card"><div class="list">
+                <div class="history-row"><div class="thumb p1"><span><i></i></span></div><div class="info"><div class="name">漫长的季节</div><div class="sub">第 6 集 · 剩 32 分钟</div><div class="time">今天 14:20 · 非凡影视</div></div><span class="tag">未看完</span></div>
+                <div class="history-row"><div class="thumb p2"><span><i style="width:78%"></i></span></div><div class="info"><div class="name">繁花</div><div class="sub">第 12 集 · 剩 8 分钟</div><div class="time">今天 12:05 · 量子资源</div></div><span class="tag success">已看完</span></div>
+                <div class="history-row"><div class="thumb p6"><span><i style="width:22%"></i></span></div><div class="info"><div class="name">三体</div><div class="sub">第 3 集 · 剩 38 分钟</div><div class="time">今天 09:12 · 非凡影视</div></div><span class="tag">未看完</span></div>
+              </div></div>
+              <div class="section-head"><div class="section-title">昨天</div><span class="section-more">2 条</span></div>
+              <div class="group-card"><div class="list">
+                <div class="history-row"><div class="thumb p7"><span><i style="width:100%"></i></span></div><div class="info"><div class="name">奥本海默</div><div class="sub">已看完 · 180 分钟</div><div class="time">昨天 22:10 · 非凡影视</div></div><span class="tag success">已看完</span></div>
+                <div class="history-row"><div class="thumb p3"><span><i style="width:35%"></i></span></div><div class="info"><div class="name">宇宙探索编辑部</div><div class="sub">剩 42 分钟</div><div class="time">昨天 20:30 · 量子资源</div></div><span class="tag">未看完</span></div>
+              </div></div>
+            </div>
+            <div class="pc-only">
+              <div class="table-demo"><table class="table">
+                <thead><tr><th>影片</th><th>进度</th><th>来源</th><th>最近观看</th><th>状态</th><th></th></tr></thead>
+                <tbody>
+                  <tr><td>漫长的季节</td><td class="num">第 6 集 · 46%</td><td>非凡影视</td><td class="num">今天 14:20</td><td><span class="tag">未看完</span></td><td style="text-align:right"><button class="btn btn-ghost btn-sm">继续</button></td></tr>
+                  <tr><td>繁花</td><td class="num">第 12 集 · 82%</td><td>量子资源</td><td class="num">今天 12:05</td><td><span class="tag success">已看完</span></td><td style="text-align:right"><button class="btn btn-ghost btn-sm">重看</button></td></tr>
+                  <tr><td>三体</td><td class="num">第 3 集 · 22%</td><td>非凡影视</td><td class="num">今天 09:12</td><td><span class="tag">未看完</span></td><td style="text-align:right"><button class="btn btn-ghost btn-sm">继续</button></td></tr>
+                  <tr><td>奥本海默</td><td class="num">已看完</td><td>非凡影视</td><td class="num">昨天 22:10</td><td><span class="tag success">已看完</span></td><td style="text-align:right"><button class="btn btn-ghost btn-sm">重看</button></td></tr>
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+          <div class="select-bar"><span class="small">已选 2 项</span><span class="grow"></span><button class="btn btn-secondary btn-sm">移入片单</button><button class="btn btn-danger btn-sm">删除</button></div>
+        </section>
+
+        <!-- FAVORITES -->
+        <section class="page" data-page="favorites">
+          <div class="titlebar"><button class="btn-icon sm">‹</button><div class="title">收藏</div><div class="actions"><button class="btn-icon sm">▦</button><button class="btn-icon sm">⋯</button></div></div>
+          <div class="page-pad">
+            <div class="demo-row" style="margin-bottom:12px"><button class="chip selected">全部</button><button class="chip">在看</button><button class="chip">看完</button><button class="chip">源失效</button><button class="chip">片单</button></div>
+            <div class="poster-grid">
+              <div class="poster p1"><span class="badge">在看</span><div class="meta"><div class="name">漫长的季节</div><div class="note">第 6 集</div></div></div>
+              <div class="poster p2"><span class="badge">看完</span><div class="meta"><div class="name">繁花</div><div class="note">全 30 集</div></div></div>
+              <div class="poster p3"><span class="badge">电影</span><div class="meta"><div class="name">宇宙探索编辑部</div><div class="note">HD</div></div></div>
+              <div class="poster p4"><span class="badge">动漫</span><div class="meta"><div class="name">灌篮高手</div><div class="note">1080P</div></div></div>
+              <div class="poster p5"><span class="badge">综艺</span><div class="meta"><div class="name">种地吧</div><div class="note">第 3 季</div></div></div>
+              <div class="poster p6"><span class="badge">4K</span><div class="meta"><div class="name">三体</div><div class="note">全 30 集</div></div></div>
+              <div class="poster p7"><div class="meta"><div class="name">奥本海默</div><div class="note">4K HDR</div></div></div>
+              <div class="poster p8"><div class="meta"><div class="name">海贼王</div><div class="note">更新至 1100</div></div></div>
+            </div>
+          </div>
+          <div class="select-bar"><span class="small">已选 3 项</span><span class="grow"></span><button class="btn btn-secondary btn-sm">移入片单</button><button class="btn btn-danger btn-sm">取消收藏</button></div>
+        </section>
+
+        <!-- DOWNLOADS -->
+        <section class="page" data-page="downloads">
+          <div class="titlebar"><button class="btn-icon sm">‹</button><div class="title">下载管理</div><div class="actions"><button class="btn-icon sm">⚙</button></div></div>
+          <div class="page-pad">
+            <div class="between" style="margin-bottom:14px"><div class="segmented"><button class="active">下载中</button><button>已完成</button></div><span class="small muted">2 个任务 · 4.2 MB/s</span></div>
+            <div class="download-list">
+              <div class="download-card"><div class="thumb p6"></div><div class="info"><div class="between"><div class="title">三体 · 第 3 集</div><span class="tag">46%</span></div><div class="sub">4.2 MB/s · 剩 3 分钟 · 1080P</div><div class="bar"><span></span></div><div class="row"><span class="tiny hint">1.2 GB / 2.6 GB</span><span class="grow"></span><button class="btn btn-ghost btn-sm">暂停</button><button class="btn btn-ghost btn-sm">删除</button></div></div></div>
+              <div class="download-card"><div class="thumb p1"></div><div class="info"><div class="between"><div class="title">漫长的季节 · 第 7 集</div><span class="tag">12%</span></div><div class="sub">排队中 · 1080P</div><div class="bar"><span style="width:12%"></span></div><div class="row"><span class="tiny hint">0.3 GB / 2.4 GB</span><span class="grow"></span><button class="btn btn-ghost btn-sm">开始</button><button class="btn btn-ghost btn-sm">删除</button></div></div></div>
+            </div>
+            <div class="pc-only" style="margin-top:16px">
+              <div class="table-demo"><table class="table">
+                <thead><tr><th>影片</th><th>进度</th><th>速度</th><th>大小</th><th>状态</th><th></th></tr></thead>
+                <tbody>
+                  <tr><td>三体 · 第 3 集</td><td class="num">46%</td><td class="num">4.2 MB/s</td><td class="num">1.2/2.6 GB</td><td><span class="tag">下载中</span></td><td style="text-align:right"><button class="btn btn-ghost btn-sm">暂停</button></td></tr>
+                  <tr><td>漫长的季节 · 第 7 集</td><td class="num">12%</td><td class="num">—</td><td class="num">0.3/2.4 GB</td><td><span class="tag">排队</span></td><td style="text-align:right"><button class="btn btn-ghost btn-sm">开始</button></td></tr>
+                </tbody>
+              </table></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- SOURCES -->
+        <section class="page" data-page="sources">
+          <div class="titlebar"><button class="btn-icon sm">‹</button><div class="title">源管理</div><div class="actions"><button class="btn-icon sm">＋</button></div></div>
+          <div class="page-pad">
+            <div class="source-card">
+              <div class="ico">◎</div>
+              <div class="grow"><div class="name">非凡影视</div><div class="sub">当前点播源 · 128 个影片 · 最近刷新 2 分钟前</div></div>
+              <span class="tag success"><span class="dot"></span>正常</span>
+            </div>
+            <div class="section-head"><div class="section-title">订阅</div><span class="section-more">＋ 导入</span></div>
+            <div class="group-card"><div class="list">
+              <div class="list-row"><span class="label">非凡影视</span><span class="tag success">正常</span><span class="chev">›</span></div>
+              <div class="list-row"><span class="label">量子资源</span><span class="tag success">正常</span><span class="chev">›</span></div>
+              <div class="list-row"><span class="label">ikun 资源</span><span class="tag">变慢</span><span class="chev">›</span></div>
+              <div class="list-row"><span class="label">老张影视</span><span class="tag danger">失效</span><span class="chev">›</span></div>
+            </div></div>
+            <div class="section-head"><div class="section-title">直播源</div><span class="section-more">＋ 导入</span></div>
+            <div class="group-card"><div class="list">
+              <div class="list-row"><span class="label">默认直播源</span><span class="small muted">1 个分组 · 68 个频道</span><span class="chev">›</span></div>
+            </div></div>
+            <div class="note" style="margin-top:14px">Python 插件导入仅在 Android 可用；PC 使用 JSON / JS 源。</div>
+          </div>
+        </section>
+
+        <!-- SETTINGS -->
+        <section class="page" data-page="settings">
+          <div class="titlebar"><div class="title">设置</div></div>
+          <div class="page-pad">
+            <div class="settings-grid">
+              <div class="group-card"><div class="group-title">播放</div><div class="list">
+                <div class="list-row"><span class="label">默认播放器</span><span class="value">Media3</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">解码方式</span><span class="value">硬解优先</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">跳过片头片尾</span><span class="switch"><input type="checkbox" checked><span class="track"></span><span class="thumb"></span></span></div>
+                <div class="list-row"><span class="label">后台播放</span><span class="switch"><input type="checkbox"><span class="track"></span><span class="thumb"></span></span></div>
+              </div></div>
+              <div class="group-card"><div class="group-title">下载</div><div class="list">
+                <div class="list-row"><span class="label">仅 Wi-Fi 下载</span><span class="switch"><input type="checkbox" checked><span class="track"></span><span class="thumb"></span></span></div>
+                <div class="list-row"><span class="label">同时下载</span><span class="value">3 个</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">保存目录</span><span class="value">MBox/Download</span><span class="chev">›</span></div>
+              </div></div>
+              <div class="group-card"><div class="group-title">主题与背景</div><div class="list">
+                <div class="list-row"><span class="label">当前主题</span><span class="value">深色</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">跟随系统</span><span class="switch"><input type="checkbox"><span class="track"></span><span class="thumb"></span></span></div>
+                <div class="list-row"><span class="label">页面背景</span><span class="value">纯色</span><span class="chev">›</span></div>
+              </div></div>
+              <div class="group-card"><div class="group-title">更多</div><div class="list">
+                <div class="list-row"><span class="label">局域网</span><span class="value">已关闭</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">插件</span><span class="value">3 个已启用</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">日志</span><span class="value">最近 2 万条</span><span class="chev">›</span></div>
+                <div class="list-row"><span class="label">关于</span><span class="value">4.0.0</span><span class="chev">›</span></div>
+              </div></div>
+            </div>
+          </div>
+        </section>
+
+        <!-- LAN WEB -->
+        <section class="page" data-page="lan-web">
+          <div class="lan-page">
+            <div class="lan-top"><div class="logo">M</div><div><div class="h4">MBox 局域网</div><div class="url">192.168.1.8:8090 · 仅同一 Wi-Fi 可访问</div></div><span class="grow"></span><span class="tag success"><span class="dot"></span>已连接</span><button class="btn btn-sm btn-secondary">退出</button></div>
+            <div class="lan-body">
+              <div class="col" style="gap:14px;min-width:0">
+                <div class="between"><div class="h3">文件</div><div class="row"><div class="search" style="width:180px"><span class="icon">⌕</span><input placeholder="搜索文件"></div><button class="btn btn-primary btn-sm">上传</button></div></div>
+                <div class="drop"><div class="h4">拖入文件到这里</div><div class="small muted">支持备份 ZIP、主题 JSON、字幕</div></div>
+                <div class="table-demo"><table class="file-table">
+                  <thead><tr><th>文件</th><th>类型</th><th>大小</th><th>修改时间</th><th></th></tr></thead>
+                  <tbody>
+                    <tr><td>备份-2026-12-12.zip</td><td class="num">备份</td><td class="num">182 MB</td><td class="num">今天 14:20</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">下载</button></td></tr>
+                    <tr><td>主题-极光.json</td><td class="num">主题</td><td class="num">12 KB</td><td class="num">昨天 22:10</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">下载</button></td></tr>
+                    <tr><td>漫长的季节-S01E06.ass</td><td class="num">字幕</td><td class="num">86 KB</td><td class="num">12-10</td><td style="text-align:right"><button class="btn btn-ghost btn-sm">下载</button></td></tr>
+                  </tbody>
+                </table></div>
+              </div>
+              <div class="col" style="gap:14px">
+                <div class="pair-card"><div class="between"><div class="h4">配对设备</div><span class="tag success">2 台</span></div><div class="qr"></div><div class="small hint" style="text-align:center">二维码占位 · 实现时生成真实配对码</div><div class="row" style="justify-content:center;margin-top:10px"><span class="tag">8 4 2 6 1 9</span></div></div>
+                <div class="group-card"><div class="group-title">已连接</div><div class="list">
+                  <div class="list-row"><span class="label">MBox 手机</span><span class="tag success">在线</span></div>
+                  <div class="list-row"><span class="label">客厅电视</span><span class="tag">离线</span></div>
+                </div></div>
+                <div class="note">这是普通 Web 页面，直接复用 UI Kit 的 search / table / button / chip，不需要 Android 通道。</div>
+              </div>
+            </div>
+          </div>
+        </section>
+      </main>
+
+      <nav class="bottom-nav">
+        <button class="item active" data-goto="home"><span class="ico">⌂</span><span>首页</span></button>
+        <button class="item" data-goto="live"><span class="ico">◉</span><span>直播</span></button>
+        <button class="item" data-goto="library"><span class="ico">▦</span><span>片库</span></button>
+        <button class="item" data-goto="profile"><span class="ico">☺</span><span>我的</span></button>
+      </nav>
+    </div>
+  </div>
+</main>
+
+<script>
+  const screen = document.getElementById('screen');
+  const device = document.getElementById('device');
+  const pageSelect = document.getElementById('pageSelect');
+
+  function setPage(id) {
+    screen.dataset.page = id;
+    device.dataset.web = id === 'lan-web' ? 'true' : 'false';
+    document.querySelectorAll('.page').forEach(function (p) {
+      p.classList.toggle('active', p.dataset.page === id);
+    });
+    const navMap = { detail: 'library', player: 'library', search: 'library', history: 'profile', favorites: 'profile', downloads: 'profile', sources: 'settings', settings: 'settings', 'lan-web': null };
+    const navId = navMap[id] === undefined ? id : navMap[id];
+    document.querySelectorAll('[data-goto]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.goto === navId);
+    });
+    pageSelect.value = id;
+    if (id === 'player' && device.dataset.device === 'phone') setDevice('phone-land');
+    if (id === 'lan-web' && device.dataset.device !== 'pc') setDevice('pc');
+  }
+  function setDevice(id) {
+    device.dataset.device = id;
+    document.querySelectorAll('[data-device-btn]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.deviceBtn === id);
+    });
+  }
+  document.querySelectorAll('[data-goto]').forEach(function (b) {
+    b.addEventListener('click', function () { setPage(b.dataset.goto); });
+  });
+  document.querySelectorAll('[data-device-btn]').forEach(function (b) {
+    b.addEventListener('click', function () { setDevice(b.dataset.deviceBtn); });
+  });
+  pageSelect.addEventListener('change', function () { setPage(pageSelect.value); });
+  const hash = new URLSearchParams(location.hash.slice(1));
+  if (hash.get('device')) setDevice(hash.get('device'));
+  if (hash.get('page')) setPage(hash.get('page'));
+  if (hash.get('theme')) {
+    document.body.dataset.theme = hash.get('theme');
+    document.querySelectorAll('[data-theme-btn]').forEach(function (b) {
+      b.classList.toggle('active', b.dataset.themeBtn === hash.get('theme'));
+    });
+  }
+  document.querySelectorAll('[data-theme-btn]').forEach(function (btn) {
+    btn.addEventListener('click', function () {
+      document.body.dataset.theme = btn.dataset.themeBtn;
+      document.querySelectorAll('[data-theme-btn]').forEach(function (b) { b.classList.toggle('active', b === btn); });
+    });
+  });
+</script>
+</body>
+</html>
